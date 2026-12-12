@@ -1,0 +1,264 @@
+<div align="center">
+
+<img src="assets/codex-reviewer-cover.png" alt="Codex Reviewer — A second opinion for your code. 獨立、唯讀、以證據為本的程式碼審查" width="100%" />
+
+# Codex Reviewer
+
+### 寫完程式，再多一雙眼睛。
+
+讓獨立的 Codex CLI 審查你的變更，找出有證據、能修正的問題。<br />
+**唯讀審查 · 明確範圍 · 可保存的審查結果**
+
+[![Release](https://img.shields.io/github/v/release/BIGWOO/codex-reviewer?style=flat-square&color=79C9AD&label=release)](https://github.com/BIGWOO/codex-reviewer/releases)
+[![Tests](https://img.shields.io/github/actions/workflow/status/BIGWOO/codex-reviewer/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/BIGWOO/codex-reviewer/actions/workflows/test.yml)
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-343B43?style=flat-square)
+![Codex CLI 0.177.3+](https://img.shields.io/badge/Codex_CLI-0.177.3%2B-343B43?style=flat-square)
+
+[English](README.md) · **繁體中文**<br />
+
+[開始使用](#quick-start) · [先試介面](#demo) · [限定範圍](#bounded-review-contract) · [正式審查](#gate) · [詳細用法](references/operation-details.md) · [完整使用手冊](references/usage-guide.md)
+
+</div>
+
+<a id="why-install"></a>
+
+**讓你看懂哪裡會出錯，再決定要修哪幾項。**
+
+「付款回呼缺少冪等性」到底有多嚴重？換成「會員只消費一次，卻可能領到兩次回饋金」，你就知道為什麼值得先修。展開看例子，還能看見一筆 50 元的回饋怎麼變成 100 元。
+
+Codex Reviewer 透過獨立、唯讀的 Codex CLI，固定用 `gpt-6.3-astra` 審查變更。先給建議，再按檔案列出問題。每項都有具體情境、影響、修法和驗證方式。想追根究柢，再打開證據看對應版本與程式碼。
+
+![亮色審查清單。展開第一項，查看重複入帳的情境、原因、原始碼與驗證方式](assets/review-findings.png)
+
+*兩張圖都由新版離線報告實際截取。購物回饋是示範資料，使用預先撰寫的審查結果。*
+
+## 只修你選的問題
+
+如果這次想先處理重複入帳和畫面顯示，勾選第 1、3 項。預覽會列出預期改變和驗證方式，第 2 項留在清單裡。想再想想，按「返回清單」就好。勾選和預覽都不會改動程式。
+
+![深色審查清單。只勾選第 1、3 項，交辦草稿逐項列出改動和驗證方式](assets/review-handoff.png)
+
+在支援互動清單和後續訊息的 App，可以請主代理開啟原始檔，或在看過草稿後交辦修正。離線 HTML 可直接展開、選取和預覽。純文字對話也能回覆「只修第 1、3 項」。三種呈現共用同一套編號。
+
+**修正前會核對版本。** 檔案已變動時，工具會停下來提醒主代理先看差異。修正後可以只複查選中項目，保留第一次審查的結論。交辦修正不包含提交、推送或部署。
+
+**一項位置寫錯，其他問題照樣看得到。** 例如 15 項發現中有一筆路徑錯誤，清單會保留其餘 14 項和原編號，指出哪筆需補證據。錯誤項目不能交辦，整份審查也不能放行。複查第 1、3 項時，即使只剩第 3 項，畫面仍會寫第 3 項。
+
+**過關也有彩蛋。** 比方說，這次修好了重複入帳，報告可能多一句「同一筆通知來兩次，會員的 50 元回饋還是 50 元。這杯珍奶，算我精神上請的 🧋」
+
+只有正式審查零發現，或選中的問題全部修好、沒有新發現，且證據齊全時才會出現。Reviewer 會從這次改動挑一個具體好處，隨機配一句鼓勵。同一份報告在對話、Markdown 和離線 HTML 都保留同一句，不用多呼叫一次模型，也不影響審查判定。
+
+<a id="demo"></a>
+## 不用登入，先試介面
+
+在本專案目錄，用 Python 3.10 以上版本與 Git 執行。示範會在臨時目錄建立測試專案，用模擬回覆走完整的報告產生流程。這一步不呼叫模型。
+
+```bash
+OUT="$(mktemp -d)"
+python3 -m tests.demo "$OUT"
+printf '%s\n' "$OUT/demo.html"
+```
+
+用瀏覽器開啟印出的檔案，試著展開「舉個例子」、看證據，或勾選兩項預覽草稿。
+
+<a id="install"></a>
+<a id="quick-start"></a>
+## 開始使用
+
+**使用 Codex 獨立版，日常審查完全不需要 Node.js 或 npm。** 審查、複查、產生互動清單和離線報告都能直接使用。內建格式只用 Python 標準函式庫。
+
+準備 Python 3.10 以上版本、Git，以及能使用 Astra 的帳號。請依 [官方安裝說明](https://learn.chatgpt.com/docs/codex/cli) 安裝獨立版 Codex CLI，登入後確認穩定版至少為 `0.177.3`。已經有合用的 CLI 就不用重裝。
+
+```bash
+git clone https://github.com/BIGWOO/codex-reviewer.git "$HOME/.agents/skills/codex-reviewer"
+REVIEW="$HOME/.agents/skills/codex-reviewer/scripts/codex_review.py"
+python3 "$REVIEW" doctor
+```
+
+已安裝技能就直接從 `REVIEW=...` 開始。`doctor` 會列出選用的 CLI、模型、登入設定和 Git 狀態。實際能否使用模型，要以一次完成的審查為準。
+
+Reviewer 先找 PATH 和官方安裝目錄中不需要 npm 啟動的 CLI。只要有符合門檻的穩定版，就不執行 npm 或 npm 版啟動器，即使 npm 版比較新也一樣。找不到合用版本時才嘗試 npm 版。也可用 `--codex-bin` 指定執行檔。預設不安裝或升級，詳見 [CLI 參考](references/codex_cli_reference.md#安裝來源與自動更新)。
+
+<details>
+<summary><strong>宿主只讀取 ~/.codex/skills？</strong></summary>
+
+在 macOS／Linux，可將同一份 skill 連結到宿主的 skills 目錄。僅在目標路徑尚不存在時建立；已有安裝或連結就先確認來源。
+
+```bash
+mkdir -p "$HOME/.codex/skills"
+ln -s "$HOME/.agents/skills/codex-reviewer" \
+  "$HOME/.codex/skills/codex-reviewer"
+```
+
+Windows 的路徑與程序管理注意事項見[使用手冊](references/usage-guide.md#windows-執行相容性)。
+
+</details>
+
+### 在對話裡直接說
+
+> 用 $codex-reviewer 看這次相對 main 的變更。先告訴我哪個問題會影響會員，再列出證據。先不要改程式。
+
+> 第 1 項在什麼情況才會發生？拿一筆訂單舉例，順便打開對應程式碼。
+
+> 只修第 1、3 項。照剛才的例子驗證，告訴我修完有什麼不同。
+
+### 在終端機保留可重看的結果
+
+切到要審查的 Git 專案。以下命令審查已暫存、未暫存和未追蹤的檔案。審查結果存在專案外，避免下一輪把報告本身送審。
+
+```bash
+REVIEW="$HOME/.agents/skills/codex-reviewer/scripts/codex_review.py"
+OUT="$(mktemp -d)"
+python3 "$REVIEW" review --markdown \
+  --result-json "$OUT/result.json" --report-html "$OUT/review.html"
+```
+
+| 想做的事 | 使用方式 |
+|---|---|
+| 比較目前分支與 main 的共同起點 | `review --base main` |
+| 只看某次提交，合併提交以第一個父提交為基準 | `review --commit HEAD` |
+| 追加驗收情境 | `review --instructions "核對同一通知送兩次的結果"` |
+| 先看範圍與命令，不執行推理 | `review --dry-run --result-json "$OUT/plan.json"` |
+| 用既有結果重建清單，不再呼叫模型 | `report --previous "$OUT/result.json" --report-html "$OUT/review.html"` |
+| 核對版本並找出原始檔與行號 | `locate --previous "$OUT/result.json" --select 1,3` |
+| 修正後只複查所選檔案的未提交差異 | `recheck --previous "$OUT/result.json" --select 1,3 --result-json "$OUT/recheck.json" --markdown` |
+
+建議把輸出存在專案外，避免下次把舊報告一起送審。輸出前會檢查目的地是否指向受審檔案，包含硬連結。完整工作區審查會等版本核對結束，才在專案內建立指定的新紀錄檔。
+
+預設報告不附原始碼。確認適合揭露時，加 `--include-source` 會核對檔案內容後附上引用行，每項最多 12 行，每行最多 240 字。檔名、說明與證據仍可能涉及私有資訊，請先檢查再分享。要嵌入支援的 App，可用 `--ui-fragment` 產生互動片段。App 是否能直接送出交辦取決於當下可用的功能。
+
+<a id="presets"></a>
+## 審查強度
+
+| 選項 | 推理強度 | 適合時機 |
+|---|---|---|
+| `--quick` | medium | 開發途中先掃一眼 |
+| `--preset standard` | high | 日常審查與正式檢查，預設值 |
+| `--preset deep` | xhigh | 經明確指定，深入看複雜問題 |
+| `--preset ultra` | ultra | 明確允許分工的通用審查，最多兩個並行代理 |
+
+所有模式固定使用 `gpt-6.3-astra`。模型或推理能力不符就停下來說明。原生審查與限定範圍審查都不使用 ultra。另有 `--reasoning-effort max`，限能完整計算差異的單一專案，最多 15 個檔案、1,200 行增刪，不能略過上限。限定範圍模式只接受 standard 和 deep。
+
+<a id="modes"></a>
+
+## 依工作選模式
+
+| 想做什麼 | 模式 |
+|---|---|
+| 保存穩定的 JSON findings | `review` 或 `structured-review` |
+| 只看特定程式片段與驗證證據，禁止 reviewer 使用工具 | `bounded` 或 `bounded-review` |
+| 使用 Codex 內建審查規則 | `native-review` |
+| 自訂條件或安全、效能、架構等專項審查 | `custom`、`security`、`performance`、`architecture` 等 generic 模式 |
+| 確認安裝與環境 | `doctor` |
+
+Native 使用 Codex 內建規則，不能套用同一份自訂提示、output schema、圖片或 live search。更多選擇見[模式與操作細節](references/operation-details.md)。
+
+<a id="bounded-review-contract"></a>
+## 限定範圍，把證據交給審查者
+
+已經知道問題在哪幾個檔案時，主代理可以先抽出指定內容，附上測試結果。審查程序只接收這份資料，工具呼叫上限為零。結果記錄實際檔案數、行數、位元組數與內容雜湊，方便核對審了什麼。
+
+以下範例在本專案執行，只看目前提交中負責放行判定的檔案。
+
+```bash
+cat > "$OUT/scope.json" <<'JSON'
+{
+  "version": 1,
+  "kind": "commit_snapshot",
+  "commit": "HEAD",
+  "files": [{"path": "scripts/codex_reviewer/gate.py", "ranges": [{"start": 11, "end": 34}]}]
+}
+JSON
+python3 "$REVIEW" bounded --bounded-scope "$OUT/scope.json" \
+  --result-json "$OUT/bounded.json" --markdown
+```
+
+`commit_snapshot` 取指定行，首尾都包含。要看某次提交的差異，用 `commit_diff` 和檔名陣列。要看尚未提交的差異，用 `uncommitted_diff` 和檔名陣列，省略 `commit`。只接受專案內的相對路徑。
+
+可加 `--evidence-json` 傳入主代理的檢查結果。下方是格式示例，請填入實際結果。
+
+```json
+{
+  "version": 1,
+  "checks": [
+    {"name": "重送通知", "status": "passed", "detail": "同一筆訂單只入帳一次"},
+    {"name": "舊版畫面", "status": "not_run", "required": false}
+  ]
+}
+```
+
+檢查預設為必要項目。必要檢查出現 `failed` 或 `not_run` 會留下證據缺口。沒有提供測試資料，代表這份審查沒有附測試證明。
+
+<a id="gate"></a>
+## 正式審查怎麼判定
+
+需要讓 CI 決定是否繼續時，在 `review` 或 `bounded` 加上 `--enforce-gate`。一般執行的退出碼 0 只代表命令成功完成。正式審查另檢查結論、問題優先度與證據是否充分。
+
+| 退出碼 | 判定 | 下一步 |
+|---|---|---|
+| `0` | 結論正確，無關鍵缺口。只剩 P3 時為帶提醒通過 | 繼續既定流程，保留提醒 |
+| `2` | 有 P0、P1 或 P2 問題 | 核對原因並修正，再驗證受影響範圍 |
+| `1` | 執行失敗、缺少結論、證據不足或選項不適用 | 查看錯誤或補齊關鍵證據 |
+| `130` 或 `143` | 使用者中斷或程序收到結束訊號 | 核對取消原因 |
+
+快速檢查、純文字模式、試跑、自訂格式和局部複查都不能替整份變更放行。只有進度訊息、審查逾時或必要檢查沒做，也拿不到正式通過。第一份結果保持原樣，方便回查每項問題的處置。限定審查的結論只適用於報告列出的檔案、差異或行數。
+
+若模型已完成，但個別問題的格式或位置無法核對，工具會回傳 `1`。`--result-json` 保存完整回覆和 `invalid_findings`，以從 0 開始的索引對應原始 `findings`。`--markdown`、`--report-html`、`--ui-fragment` 和離線 `report` 都能顯示其餘有效項目。版本變動、逾時或缺少完整結論時，不會沿用舊位置。
+
+## 相容性與保護措施
+
+這是社群維護的工具。審查程序只有工作區的讀取權限，送審的程式碼仍會傳給你設定的模型服務並使用帳號額度。審查結果需要核對，也不能取代測試。
+
+<details>
+<summary>與官方 Codex 審查有什麼差別？</summary>
+
+| 面向 | 官方 Codex | 這個 skill 多做的事 |
+|---|---|---|
+| 程式碼審查 | CLI `/review` 可審未提交變更、commit、base branch 或自訂指示 | 統一入口與模式選擇；native 模式仍使用官方審查規則 |
+| 唯讀與執行控制 | 官方 review 不修改工作區；CLI 也提供 sandbox 與設定控制 | 明確套用 read-only、ephemeral、停用 hooks 與一般代理委派等政策 |
+| Structured output | 官方 `codex exec --output-schema` 可產生指定格式 | 封裝內建 findings schema、結果 envelope、本地驗證與 gate 判定 |
+| 精確範圍 | 官方支援 Git 審查範圍與提示指定需求 | bounded 模式將確切片段、差異與 evidence 封裝成 packet，禁止 child tools |
+| 自動 PR 審查 | 官方 GitHub 整合支援 `@codex review` 與自動審查 | 聚焦本地與主代理流程；安裝後不會自動啟用 GitHub PR bot |
+
+</details>
+
+
+- v3 保留 `structured-review`、`bounded-review`、`native-review` 和原有專項命令。原生模式採用 Codex 內建規則。自訂規格、圖片、跨專案與進階參數見 [操作細節](references/operation-details.md)。
+- `--result-json` 保留 `schema_version: 2` 外層格式。內建審查新增 `evidence_gaps`、例子、建議、驗證方式和證據。依賴舊欄位集合的解析器需依 [v3 格式](references/review_output_schema.json) 更新。舊結果缺少位置紀錄，不能用來定位或複查。
+- 同一專案的不同子目錄共用執行鎖。限定範圍模式預設 600 秒，完整審查預設 300 秒。逾時請核對範圍與進度，不會自動換模型重跑。
+- 所有審查使用唯讀沙箱。限定範圍還會停用工具開關並檢查事件，遇到工具呼叫或未知事件即失敗。這些檢查無法保證在所有副作用發生前攔截。
+
+## 自訂格式與驗證依賴
+
+自訂 `--schema` 才需要安裝 `requirements-schema.txt`。在專案根目錄執行本機測試，測試使用模擬 CLI，不消耗模型用量。
+
+```bash
+python3 -m pip install -r requirements-schema.txt
+python3 -m unittest discover -s tests -v
+```
+
+### 開發者選用的介面測試
+
+只有要自動測試介面或重拍截圖時，才需要下面的工具。直接開啟離線報告或[試用示範](#demo)都可跳過這段。
+
+在專案根目錄使用 Node.js 20 以上版本與 npm。測試套件和[鎖定版本](tests/package-lock.json)放在 `tests/`，不必全域安裝 Playwright，也不用設定 `NODE_PATH`。
+
+```bash
+OUT="$(mktemp -d)"
+python3 -m tests.demo "$OUT"
+npm --prefix tests ci
+npm --prefix tests run install-browser -- --only-shell
+npm --prefix tests test -- "$OUT"
+```
+
+已有 Chrome 時可略過下載瀏覽器，最後一步改用 `CHROME_CHANNEL=chrome npm --prefix tests test -- "$OUT"`。要更新 README 的兩張截圖，在最後再加一個參數 `"$PWD/assets"`。
+
+[CI](.github/workflows/test.yml) 將介面測試獨立執行。固定版本的 CLI 檢查在 macOS 與 Linux 分別安裝獨立版及 npm 版，核對實際選用的版本、參數和模型清單。排程和手動執行時，另在 Linux 檢查兩種來源的最新穩定版。
+
+## Windows 執行相容性
+
+Windows 使用 UTF-8、原生檔案鎖與 Job Object 管理子程序，輸出沿用目錄存取權限。使用 `python -m unittest tests.test_windows_compat -v` 在 Windows 驗證。上方範例使用 Bash。
+
+[技能入口](SKILL.md) · [CLI 診斷與版本](references/codex_cli_reference.md) · [審查提示範例](references/example_prompts.md) · [v3 設計與驗收](references/v3-plan.md)
+
+[英文首頁](README.md) · [使用手冊](references/usage-guide.md) · [歷史版本 v261001](references/releases/v261001.en.md) · [回報問題](https://github.com/BIGWOO/codex-reviewer/issues)

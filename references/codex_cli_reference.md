@@ -2,7 +2,7 @@
 
 本文件以 `codex-cli 0.177.3` 官方原始碼核對為基準，整理 reviewer 所需的模型、命令與已知邊界。執行前仍要以本機 `codex --version`、`codex exec review --help` 與 `codex debug models` 為準。
 
-最低版本為 0.177.3。歷史實際執行與本次驗證的範圍見 [README 相容性與保護措施](../README.md#相容性與保護措施)；程式保留保守的版本提示，不把單一模式的執行或原始碼核對視為全面驗收。
+最低版本為 0.177.3。歷史實際執行與本次驗證的範圍見 [使用手冊的相容性與保護措施](usage-guide.md#相容性與保護措施)；程式保留保守的版本提示，不把單一模式的執行或原始碼核對視為全面驗收。
 
 ## 目錄
 
@@ -90,7 +90,7 @@ codex debug models | jq '.models[] | {
 }'
 ```
 
-所有模式都固定使用 `gpt-6.3-astra`。使用 [README 的強度設定](../README.md#presets) 選擇推理強度。模型清單與實際帳號權限可能不同。讀不到最新清單時可用同一套 CLI 隨附的清單，會留下警告。即使清單另有其他等級，這個工具也不接受 `persistent`。
+所有模式都固定使用 `gpt-6.3-astra`。使用 [README 的強度設定](../README.zh-TW.md#presets) 選擇推理強度。模型清單與實際帳號權限可能不同。讀不到最新清單時可用同一套 CLI 隨附的清單，會留下警告。即使清單另有其他等級，這個工具也不接受 `persistent`。
 
 推理設定的正確 key 是 `model_reasoning_effort`：
 
@@ -225,7 +225,7 @@ Helper 的 `--result-json <FILE>` 另外寫入精簡的 v2 execution envelope，
 
 `--enforce-gate` 的 exit contract：`passed`／`passed_with_warnings` 為 0、`blocked` 為 2、執行失敗／`inconclusive`／`not_evaluated` 為 1。P0 至 P2 一律阻擋。只有 P3 且整體結論正確、無關鍵缺口時才會帶提醒通過。取消例外：Ctrl+C 為 130、SIGTERM 為 143，結果為 `interrupted`／`inconclusive`。
 
-自訂 `--schema` 需選填 `requirements-schema.txt`，以本機 jsonschema 驗證規則及結果；內建格式維持既有零依賴驗證。缺套件、未知格式版本及外部參照在推理前失敗，格式錯誤只回報欄位位置。安裝方式見 README。
+自訂 `--schema` 需選填 `requirements-schema.txt`，以本機 jsonschema 驗證規則及結果；內建格式維持既有零依賴驗證。缺套件、未知格式版本及外部參照在推理前失敗，格式錯誤只回報欄位位置。安裝方式見[使用手冊](usage-guide.md#自訂格式與驗證依賴)。
 
 ## V2 profile
 

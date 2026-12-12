@@ -1,197 +1,302 @@
+<div align="center">
+
+<img src="assets/codex-reviewer-cover.png" alt="Codex Reviewer — A second opinion for your code. Read-only, evidence-first, scope-bound code review." width="100%" />
+
 # Codex Reviewer
 
-**讓你看懂哪裡會出錯，再決定要修哪幾項。**
+### A second opinion for your code.
 
-「付款回呼缺少冪等性」到底有多嚴重？換成「會員只消費一次，卻可能領到兩次回饋金」，你就知道為什麼值得先修。展開看例子，還能看見一筆 50 元的回饋怎麼變成 100 元。
+An independent, read-only Codex CLI review of your changes.<br />
+**Clear scope. Actionable findings. Results you can hand off.**
 
-Codex Reviewer 透過獨立、唯讀的 Codex CLI，固定用 `gpt-6.3-astra` 審查變更。先給建議，再按檔案列出問題。每項都有具體情境、影響、修法和驗證方式。想追根究柢，再打開證據看對應版本與程式碼。
+[![Release](https://img.shields.io/github/v/release/BIGWOO/codex-reviewer?style=flat-square&color=79C9AD&label=release)](https://github.com/BIGWOO/codex-reviewer/releases)
+[![Tests](https://img.shields.io/github/actions/workflow/status/BIGWOO/codex-reviewer/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/BIGWOO/codex-reviewer/actions/workflows/test.yml)
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-343B43?style=flat-square)
+![Codex CLI 0.177.3+](https://img.shields.io/badge/Codex_CLI-0.177.3%2B-343B43?style=flat-square)
 
-[開始使用](#quick-start) · [先試介面](#demo) · [限定範圍](#bounded-review-contract) · [正式審查](#gate) · [詳細用法](references/operation-details.md)
+**English** · [繁體中文](README.zh-TW.md)<br />
+[Why install?](#why-install) · [Install](#install) · [Quick start](#quick-start) · [Presets](#presets) · [Documentation](#documentation)
 
-![亮色審查清單。展開第一項，查看重複入帳的情境、原因、原始碼與驗證方式](assets/review-findings.png)
+</div>
 
-*兩張圖都由新版離線報告實際截取。購物回饋是示範資料，使用預先撰寫的審查結果。*
+---
 
-## 只修你選的問題
+## Give your changes a second look
 
-如果這次想先處理重複入帳和畫面顯示，勾選第 1、3 項。預覽會列出預期改變和驗證方式，第 2 項留在清單裡。想再想想，按「返回清單」就好。勾選和預覽都不會改動程式。
+After your main agent finishes an implementation, let a separate Codex CLI process review it. The reviewer returns findings and evidence; your main agent verifies them and acts within your authorization.
 
-![深色審查清單。只勾選第 1、3 項，交辦草稿逐項列出改動和驗證方式](assets/review-handoff.png)
+Review uncommitted changes, a branch diff, a single commit, or specific files and code ranges before you ship.
 
-在支援互動清單和後續訊息的 App，可以請主代理開啟原始檔，或在看過草稿後交辦修正。離線 HTML 可直接展開、選取和預覽。純文字對話也能回覆「只修第 1、3 項」。三種呈現共用同一套編號。
+| What you need | What the skill provides |
+|---|---|
+| **Keep the working tree intact** | Read-only review; no commits, pushes, merges, or deployments |
+| **Get actionable feedback** | Concrete triggers, impact, file/line evidence, and a minimal fix |
+| **Stay within scope** | Explicit review targets; bounded mode accepts only a prepared packet and prohibits tools |
+| **Keep a usable record** | Structured findings, a JSON result envelope, and quality-gate status |
 
-**修正前會核對版本。** 檔案已變動時，工具會停下來提醒主代理先看差異。修正後可以只複查選中項目，保留第一次審查的結論。交辦修正不包含提交、推送或部署。
+> A second opinion still needs verification. No findings does not mean tests have passed.
 
-**一項位置寫錯，其他問題照樣看得到。** 例如 15 項發現中有一筆路徑錯誤，清單會保留其餘 14 項和原編號，指出哪筆需補證據。錯誤項目不能交辦，整份審查也不能放行。複查第 1、3 項時，即使只剩第 3 項，畫面仍會寫第 3 項。
+<a id="why-install"></a>
 
-**過關也有彩蛋。** 比方說，這次修好了重複入帳，報告可能多一句「同一筆通知來兩次，會員的 50 元回饋還是 50 元。這杯珍奶，算我精神上請的 🧋」
+## Why install if Codex already reviews code?
 
-只有正式審查零發現，或選中的問題全部修好、沒有新發現，且證據齊全時才會出現。Reviewer 會從這次改動挑一個具體好處，隨機配一句鼓勵。同一份報告在對話、Markdown 和離線 HTML 都保留同一句，不用多呼叫一次模型，也不影響審查判定。
+**For an occasional diff review, the official `/review` is a good starting point.** Install this skill when you want repeatable rules for scope, models, output, and failure handling across reviews.
 
-<a id="demo"></a>
-## 不用登入，先試介面
+| Workflow | Without this skill | With Codex Reviewer |
+|---|---|---|
+| One-off review | Use official `/review` or `codex review` directly | Invoke `$codex-reviewer`; your agent chooses the appropriate mode |
+| Consistent review policy | Maintain your own prompts, configuration, or scripts | Shared criteria, presets, and preflight checks are packaged together |
+| Only selected code and test evidence | Prepare and constrain the input yourself | Bounded packets validate scope and evidence, with a zero-tool policy |
+| Results for automation | Build output parsing and failure handling | Result envelopes, gate states, and `--enforce-gate` exit codes |
+| Execution lifecycle | Manage overlapping runs, timeouts, and cancellation | Shared repository locks, process cleanup, and terminal-event validation |
 
-在本專案目錄，用 Python 3.10 以上版本與 Git 執行。示範會在臨時目錄建立測試專案，用模擬回覆走完整的報告產生流程。這一步不呼叫模型。
+Installing adds a local Python helper and a CLI compatibility requirement to maintain. Reviews still use your configured Codex service and its usage allowance. **Read-only refers to workspace permissions; it does not mean code stays off the model service.** Installation does not guarantee more bugs found, lower usage, or a replacement for tests.
 
-```bash
-OUT="$(mktemp -d)"
-python3 -m tests.demo "$OUT"
-printf '%s\n' "$OUT/demo.html"
-```
+## How is it different from official Codex?
 
-用瀏覽器開啟印出的檔案，試著展開「舉個例子」、看證據，或勾選兩項預覽草稿。
+**This is a community-maintained wrapper around the official Codex CLI, not an OpenAI product.** Official review already provides a separate review pass and prioritized findings. This skill packages additional workflow constraints and result checks around those capabilities.
+
+| Area | Official Codex | What this skill packages |
+|---|---|---|
+| Code review | CLI `/review` handles uncommitted changes, commits, base branches, and custom instructions | A consistent entry point and mode selection; native mode keeps the official review rubric |
+| Read-only controls | Official review preserves the working tree; the CLI provides sandbox and configuration controls | Explicit read-only and ephemeral settings, disabled hooks, and no delegation in ordinary reviews |
+| Structured output | `codex exec --output-schema` supports a specified response format | A bundled findings schema, result envelope, local validation, and quality-gate evaluation |
+| Precise input | Git review targets and prompt-defined scope | Validated code/range/diff packets with evidence and no child tools in bounded mode |
+| GitHub PR reviews | Official integration supports `@codex review` and automatic reviews | Local and main-agent workflows; installing this skill does not enable a PR bot |
+
+**Choose official review for a quick check. Choose this skill for a review workflow you want to repeat and hand off.** You can build similar workflows with the official CLI yourself; this repository saves you from maintaining that wrapper.
+
+Sources: [Official CLI documentation](https://learn.chatgpt.com/docs/codex/cli), [official structured-review example](https://github.com/openai/openai-cookbook/blob/main/examples/codex/build_code_review_with_codex_sdk.md), and [official GitHub integration](https://learn.chatgpt.com/docs/third-party/github). Implementation details here target CLI `0.177.3`; see the [compatibility reference](references/codex_cli_reference.md) (Traditional Chinese).
 
 <a id="install"></a>
+
+## 01 / Install
+
+You need **Python 3.10+, Git, stable Codex CLI 0.177.3+**, and a signed-in account with access to `gpt-6.3-astra`.
+
+**The standalone CLI needs no Node.js or npm for everyday reviews.** The helper checks non-npm installations first, even when a newer npm launcher appears earlier on PATH. If none qualify, it tries npm installations. Use `--codex-bin` to select a specific executable. Installation and updates are opt-in.
+
+### Install the skill
+
+Use `~/.agents/skills` as the recommended single source:
+
+```bash
+git clone https://github.com/BIGWOO/codex-reviewer.git \
+  "$HOME/.agents/skills/codex-reviewer"
+```
+
+Already installed? Check for local changes first, then update with `git pull --ff-only` from the skill directory. Preserve and resolve local changes or branch divergence before updating.
+
+### Check your environment
+
+```bash
+SKILL_DIR="$HOME/.agents/skills/codex-reviewer"
+python3 "$SKILL_DIR/scripts/codex_review.py" doctor
+```
+
+`doctor` checks the CLI, configuration, stored credentials, and model catalog without running a model review. Valid stored credentials do not prove remote model access.
+
+Use `$codex-reviewer` in your next Codex message. If your host only discovers skills under `~/.codex/skills`, use the compatibility setup below.
+
+<details>
+<summary><strong>Host only reads ~/.codex/skills?</strong></summary>
+
+On macOS/Linux, link the same installation into the host's skills directory. Only create the link if the destination does not exist; inspect an existing installation or link first.
+
+```bash
+mkdir -p "$HOME/.codex/skills"
+ln -s "$HOME/.agents/skills/codex-reviewer" \
+  "$HOME/.codex/skills/codex-reviewer"
+```
+
+For Windows paths and process management, see the [user guide](references/usage-guide.md#windows-執行相容性) (Traditional Chinese).
+
+</details>
+
 <a id="quick-start"></a>
-## 開始使用
 
-**使用 Codex 獨立版，日常審查完全不需要 Node.js 或 npm。** 審查、複查、產生互動清單和離線報告都能直接使用。內建格式只用 Python 標準函式庫。
+## 02 / Run your first review
 
-準備 Python 3.10 以上版本、Git，以及能使用 Astra 的帳號。請依 [官方安裝說明](https://learn.chatgpt.com/docs/codex/cli) 安裝獨立版 Codex CLI，登入後確認穩定版至少為 `0.177.3`。已經有合用的 CLI 就不用重裝。
+### In Codex, say what you want reviewed
 
-```bash
-git clone https://github.com/BIGWOO/codex-reviewer.git "$HOME/.agents/skills/codex-reviewer"
-REVIEW="$HOME/.agents/skills/codex-reviewer/scripts/codex_review.py"
-python3 "$REVIEW" doctor
+```text
+$codex-reviewer Review my uncommitted changes with the standard preset.
+Report only actionable, evidence-backed issues introduced by this change.
+Do not modify files.
 ```
 
-已安裝技能就直接從 `REVIEW=...` 開始。`doctor` 會列出選用的 CLI、模型、登入設定和 Git 狀態。實際能否使用模型，要以一次完成的審查為準。
+Or target a branch or a focused change:
 
-Reviewer 先找 PATH 和官方安裝目錄中不需要 npm 啟動的 CLI。只要有符合門檻的穩定版，就不執行 npm 或 npm 版啟動器，即使 npm 版比較新也一樣。找不到合用版本時才嘗試 npm 版。也可用 `--codex-bin` 指定執行檔。預設不安裝或升級，詳見 [CLI 參考](references/codex_cli_reference.md#安裝來源與自動更新)。
-
-### 在對話裡直接說
-
-> 用 $codex-reviewer 看這次相對 main 的變更。先告訴我哪個問題會影響會員，再列出證據。先不要改程式。
-
-> 第 1 項在什麼情況才會發生？拿一筆訂單舉例，順便打開對應程式碼。
-
-> 只修第 1、3 項。照剛才的例子驗證，告訴我修完有什麼不同。
-
-### 在終端機保留可重看的結果
-
-切到要審查的 Git 專案。以下命令審查已暫存、未暫存和未追蹤的檔案。審查結果存在專案外，避免下一輪把報告本身送審。
-
-```bash
-REVIEW="$HOME/.agents/skills/codex-reviewer/scripts/codex_review.py"
-OUT="$(mktemp -d)"
-python3 "$REVIEW" review --markdown \
-  --result-json "$OUT/result.json" --report-html "$OUT/review.html"
+```text
+$codex-reviewer Compare this branch against main.
+Focus on compatibility and edge cases.
 ```
 
-| 想做的事 | 使用方式 |
-|---|---|
-| 比較目前分支與 main 的共同起點 | `review --base main` |
-| 只看某次提交，合併提交以第一個父提交為基準 | `review --commit HEAD` |
-| 追加驗收情境 | `review --instructions "核對同一通知送兩次的結果"` |
-| 先看範圍與命令，不執行推理 | `review --dry-run --result-json "$OUT/plan.json"` |
-| 用既有結果重建清單，不再呼叫模型 | `report --previous "$OUT/result.json" --report-html "$OUT/review.html"` |
-| 核對版本並找出原始檔與行號 | `locate --previous "$OUT/result.json" --select 1,3` |
-| 修正後只複查所選檔案的未提交差異 | `recheck --previous "$OUT/result.json" --select 1,3 --result-json "$OUT/recheck.json" --markdown` |
+```text
+$codex-reviewer Review only the payment-flow changes with the deep preset.
+```
 
-建議把輸出存在專案外，避免下次把舊報告一起送審。輸出前會檢查目的地是否指向受審檔案，包含硬連結。完整工作區審查會等版本核對結束，才在專案內建立指定的新紀錄檔。
+The skill selects a suitable mode such as bounded or structured review. Shared criteria prioritize side effects, compatibility, edge cases, performance, and security.
 
-預設報告不附原始碼。確認適合揭露時，加 `--include-source` 會核對檔案內容後附上引用行，每項最多 12 行，每行最多 240 字。檔名、說明與證據仍可能涉及私有資訊，請先檢查再分享。要嵌入支援的 App，可用 `--ui-fragment` 產生互動片段。App 是否能直接送出交辦取決於當下可用的功能。
+### In your terminal, save the result
+
+```bash
+SKILL_DIR="$HOME/.agents/skills/codex-reviewer"
+python3 "$SKILL_DIR/scripts/codex_review.py" structured-review \
+  --cd /path/to/your/repo \
+  --uncommitted \
+  --preset standard \
+  --result-json /tmp/codex-review-result.json
+```
+
+Replace `/path/to/your/repo` with your project path. For a branch review, replace `--uncommitted` with `--base main`; for a single commit, use `--commit <SHA>`.
+
+> Preview the command first: add `--dry-run --no-update-check`. No model review is run.
 
 <a id="presets"></a>
-## 審查強度
 
-| 選項 | 推理強度 | 適合時機 |
-|---|---|---|
-| `--quick` | medium | 開發途中先掃一眼 |
-| `--preset standard` | high | 日常審查與正式檢查，預設值 |
-| `--preset deep` | xhigh | 經明確指定，深入看複雜問題 |
-| `--preset ultra` | ultra | 明確允許分工的通用審查，最多兩個並行代理 |
+## 03 / Pick the review depth
 
-所有模式固定使用 `gpt-6.3-astra`。模型或推理能力不符就停下來說明。原生審查與限定範圍審查都不使用 ultra。另有 `--reasoning-effort max`，限能完整計算差異的單一專案，最多 15 個檔案、1,200 行增刪，不能略過上限。限定範圍模式只接受 standard 和 deep。
+**Start with `standard`.** Use `deep` for complex or high-value changes and `quick` for initial triage.
+
+| Preset | Model | Reasoning | Best for |
+|---|---|---|---|
+| `quick` | GPT-6.3 Astra | `medium` | Initial triage, not a formal quality gate |
+| **`standard`** | **GPT-6.3 Astra** | **`high`** | **Everyday review; the default** |
+| `deep` | GPT-6.3 Astra | `xhigh` | Complex or high-value changes |
+| `ultra` | GPT-6.3 Astra | `ultra` | Explicit opt-in to generic review with delegation |
+
+All presets use `gpt-6.3-astra` and validate capabilities against the model catalog. If the model or required reasoning level is unavailable, the helper reports the reason instead of silently switching models. The helper rejects other models even when explicitly requested. Bounded reviews accept only `standard` and `deep`.
+
+All reviews disable hooks. Ordinary reviews prohibit delegation; only generic `ultra` permits it, with an agent concurrency limit of 2. Native and bounded modes do not support ultra.
+
+<details>
+<summary><strong>Advanced catalog, max, and context limits</strong></summary>
+
+The helper first tries to refresh the catalog. A bundled catalog may be used with a warning if refresh fails, but it does not guarantee account access. `--full-context` restores plugins/apps only; it does not change hooks or delegation restrictions.
+
+`max` is not a preset. Explicit `--reasoning-effort max` requires a fully sized, single-repository scope of at most 15 changed files and 1,200 changed lines. `--allow-large-diff` cannot bypass that limit.
+
+</details>
+
+<a id="modes"></a>
+
+## 04 / Choose the right mode
+
+| Goal | Mode |
+|---|---|
+| Interactive report and JSON findings | `review` or `structured-review` |
+| Selected code and evidence only, with no reviewer tools | `bounded` or `bounded-review` |
+| Official Codex review rubric | `native-review` |
+| Custom criteria or security, performance, and architecture checks | `custom`, `security`, `performance`, `architecture`, and other generic modes |
+| Environment and installation checks | `doctor` |
+
+Native mode uses the official rubric; it cannot apply the same custom prompt, output schema, images, or live search. See [mode and operation details](references/operation-details.md) (Traditional Chinese).
 
 <a id="bounded-review-contract"></a>
-## 限定範圍，把證據交給審查者
 
-已經知道問題在哪幾個檔案時，主代理可以先抽出指定內容，附上測試結果。審查程序只接收這份資料，工具呼叫上限為零。結果記錄實際檔案數、行數、位元組數與內容雜湊，方便核對審了什麼。
+### Bounded Review Contract
 
-以下範例在本專案執行，只看目前提交中負責放行判定的檔案。
+Your main agent runs the necessary tests first, then packages the exact code scope and actual check results. The reviewer receives only that packet and does not rerun tests. Missing evidence is reported as a gap.
 
-```bash
-cat > "$OUT/scope.json" <<'JSON'
+<details>
+<summary><strong>Minimal scope, evidence, and command example</strong></summary>
+
+`/tmp/review-scope.json`:
+
+```json
 {
   "version": 1,
   "kind": "commit_snapshot",
   "commit": "HEAD",
-  "files": [{"path": "scripts/codex_reviewer/gate.py", "ranges": [{"start": 11, "end": 34}]}]
+  "files": [
+    {"path": "src/example.ts", "ranges": [{"start": 1, "end": 40}]}
+  ]
 }
-JSON
-python3 "$REVIEW" bounded --bounded-scope "$OUT/scope.json" \
-  --result-json "$OUT/bounded.json" --markdown
 ```
 
-`commit_snapshot` 取指定行，首尾都包含。要看某次提交的差異，用 `commit_diff` 和檔名陣列。要看尚未提交的差異，用 `uncommitted_diff` 和檔名陣列，省略 `commit`。只接受專案內的相對路徑。
+The file and range must exist at that commit. `commit_diff` and `uncommitted_diff` are also supported.
 
-可加 `--evidence-json` 傳入主代理的檢查結果。下方是格式示例，請填入實際結果。
+`/tmp/review-evidence.json` is optional. Record only checks you actually performed:
 
 ```json
 {
   "version": 1,
   "checks": [
-    {"name": "重送通知", "status": "passed", "detail": "同一筆訂單只入帳一次"},
-    {"name": "舊版畫面", "status": "not_run", "required": false}
+    {"name": "targeted tests", "status": "not_run"}
   ]
 }
 ```
 
-檢查預設為必要項目。必要檢查出現 `failed` 或 `not_run` 會留下證據缺口。沒有提供測試資料，代表這份審查沒有附測試證明。
+```bash
+python3 "$SKILL_DIR/scripts/codex_review.py" bounded-review \
+  --cd /path/to/your/repo \
+  --bounded-scope /tmp/review-scope.json \
+  --evidence-json /tmp/review-evidence.json \
+  --preset standard \
+  --enforce-gate \
+  --result-json /tmp/codex-bounded-result.json
+```
 
-<a id="gate"></a>
-## 正式審查怎麼判定
+Scope and evidence use strict validation; bounded mode enforces zero tools. See the [full bounded contract](references/usage-guide.md#bounded-review-contract) (Traditional Chinese) for limits and supported fields.
 
-需要讓 CI 決定是否繼續時，在 `review` 或 `bounded` 加上 `--enforce-gate`。一般執行的退出碼 0 只代表命令成功完成。正式審查另檢查結論、問題優先度與證據是否充分。
+</details>
 
-| 退出碼 | 判定 | 下一步 |
+## Read the result, then verify it
+
+A finding should explain its trigger, impact, and minimal code evidence. Your main agent verifies it and either fixes it within your authorization or records why it was not adopted.
+
+| Gate | Meaning | Exit code with `--enforce-gate` |
 |---|---|---|
-| `0` | 結論正確，無關鍵缺口。只剩 P3 時為帶提醒通過 | 繼續既定流程，保留提醒 |
-| `2` | 有 P0、P1 或 P2 問題 | 核對原因並修正，再驗證受影響範圍 |
-| `1` | 執行失敗、缺少結論、證據不足或選項不適用 | 查看錯誤或補齊關鍵證據 |
-| `130` 或 `143` | 使用者中斷或程序收到結束訊號 | 核對取消原因 |
+| `passed` | Correct verdict with sufficient evidence and no findings | `0` |
+| `passed_with_warnings` | Only P3 findings, with sufficient evidence and a correct verdict | `0` |
+| `blocked` | One or more P0–P2 findings | `2` |
+| Failed / inconclusive | Timeout, cancellation, policy violation, or no valid terminal result | `1`; cancellation uses dedicated exit codes |
 
-快速檢查、純文字模式、試跑、自訂格式和局部複查都不能替整份變更放行。只有進度訊息、審查逾時或必要檢查沒做，也拿不到正式通過。第一份結果保持原樣，方便回查每項問題的處置。限定審查的結論只適用於報告列出的檔案、差異或行數。
+Keep the original reviewer result. Declining a finding does not turn a `blocked` gate into a pass. Reviews do not replace tests.
 
-若模型已完成，但個別問題的格式或位置無法核對，工具會回傳 `1`。`--result-json` 保存完整回覆和 `invalid_findings`，以從 0 開始的索引對應原始 `findings`。`--markdown`、`--report-html`、`--ui-fragment` 和離線 `report` 都能顯示其餘有效項目。版本變動、逾時或缺少完整結論時，不會沿用舊位置。
+<a id="documentation"></a>
 
-## 相容性與保護措施
+## Documentation
 
-- v3 保留 `structured-review`、`bounded-review`、`native-review` 和原有專項命令。原生模式採用 Codex 內建規則。自訂規格、圖片、跨專案與進階參數見 [操作細節](references/operation-details.md)。
-- `--result-json` 保留 `schema_version: 2` 外層格式。內建審查新增 `evidence_gaps`、例子、建議、驗證方式和證據。依賴舊欄位集合的解析器需依 [v3 格式](references/review_output_schema.json) 更新。舊結果缺少位置紀錄，不能用來定位或複查。
-- 同一專案的不同子目錄共用執行鎖。限定範圍模式預設 600 秒，完整審查預設 300 秒。逾時請核對範圍與進度，不會自動換模型重跑。
-- 所有審查使用唯讀沙箱。限定範圍還會停用工具開關並檢查事件，遇到工具呼叫或未知事件即失敗。這些檢查無法保證在所有副作用發生前攔截。
+The landing page and release notes are available in English. The detailed operational references currently use Traditional Chinese.
 
-## 自訂格式與驗證依賴
+| Document | What you will find |
+|---|---|
+| [User guide](references/usage-guide.md) | CLI updates, binary selection, options, cross-repo scopes, custom schemas, and platform limits |
+| [Mode and operation details](references/operation-details.md) | Mode selection and execution controls |
+| [CLI compatibility reference](references/codex_cli_reference.md) | Official sources, capability checks, profiles, and full diagnostics |
+| [Prompt examples](references/example_prompts.md) | Custom review criteria |
+| [Skill instructions](SKILL.md) | Agent workflow, invocation boundaries, and gate handling |
+| [v261001 release notes — English](references/releases/v261001.en.md) | Changes and the exact validation scope |
+| [Published v261001 release](https://github.com/BIGWOO/codex-reviewer/releases/tag/v261001) | Historical release |
 
-自訂 `--schema` 才需要安裝 `requirements-schema.txt`。在專案根目錄執行本機測試，測試使用模擬 CLI，不消耗模型用量。
+<details>
+<summary><strong>Frequently asked questions</strong></summary>
 
-```bash
-python3 -m pip install -r requirements-schema.txt
-python3 -m unittest discover -s tests -v
-```
+**How is this different from a Codex subagent?**<br />
+Subagents support delegation inside the main task. This skill runs a separate read-only CLI process with explicit scope, model, and output contracts for a second opinion before handoff. Use both when they cover different risks; avoid reviewing the same scope twice.
 
-### 開發者選用的介面測試
+**Will it change my code?**<br />
+The reviewer does not modify the reviewed repository. Any fixes by the main agent require your authorization.
 
-只有要自動測試介面或重拍截圖時，才需要下面的工具。直接開啟離線報告或[試用示範](#demo)都可跳過這段。
+**Does it need extra Python packages?**<br />
+Ordinary reviews and the bundled schema do not. A custom `--schema` needs the optional `jsonschema` dependency. See the [installation instructions](references/usage-guide.md#自訂格式與驗證依賴).
 
-在專案根目錄使用 Node.js 20 以上版本與 npm。測試套件和[鎖定版本](tests/package-lock.json)放在 `tests/`，不必全域安裝 Playwright，也不用設定 `NODE_PATH`。
+**Will it update my CLI?**<br />
+By default, a missing or outdated CLI stops the review. Use `--update-check` or `CODEX_REVIEWER_AUTO_UPDATE=1` to opt in. An explicit binary path, `--no-update-check`, or `--dry-run` prevents updates.
 
-```bash
-OUT="$(mktemp -d)"
-python3 -m tests.demo "$OUT"
-npm --prefix tests ci
-npm --prefix tests run install-browser -- --only-shell
-npm --prefix tests test -- "$OUT"
-```
+**Where can I check earlier validation results?**<br />
+See the [validation history](references/usage-guide.md#相容性與保護措施) and the [v261001 release notes](references/releases/v261001.en.md) for their original scope.
 
-已有 Chrome 時可略過下載瀏覽器，最後一步改用 `CHROME_CHANNEL=chrome npm --prefix tests test -- "$OUT"`。要更新 README 的兩張截圖，在最後再加一個參數 `"$PWD/assets"`。
+</details>
 
-[CI](.github/workflows/test.yml) 將介面測試獨立執行。固定版本的 CLI 檢查在 macOS 與 Linux 分別安裝獨立版及 npm 版，核對實際選用的版本、參數和模型清單。排程和手動執行時，另在 Linux 檢查兩種來源的最新穩定版。
+---
 
-## Windows 執行相容性
+<div align="center">
 
-Windows 使用 UTF-8、原生檔案鎖與 Job Object 管理子程序，輸出沿用目錄存取權限。使用 `python -m unittest tests.test_windows_compat -v` 在 Windows 驗證。上方範例使用 Bash。
+**Before your next handoff, get a second opinion backed by evidence.**
 
-[技能入口](SKILL.md) · [CLI 診斷與版本](references/codex_cli_reference.md) · [審查提示範例](references/example_prompts.md) · [v3 設計與驗收](references/v3-plan.md)
+[Install Codex Reviewer](#install) · [Report an issue](https://github.com/BIGWOO/codex-reviewer/issues) · [繁體中文](README.zh-TW.md)
+
+</div>
