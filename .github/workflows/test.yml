@@ -25,8 +25,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Validate UTF-8, output files, locks and process cleanup without inference
-        run: python -m unittest tests.test_windows_compat -v
+      - name: Validate installer, UTF-8, output files, locks and process cleanup without inference
+        run: python -m unittest tests.test_windows_compat tests.test_install -v
 
   unit:
     name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
