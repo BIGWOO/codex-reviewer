@@ -46,21 +46,39 @@ jobs:
         run: python -m pip install -r requirements-schema.txt
       - run: python -m unittest discover -s tests -v
 
+  review-ui:
+    name: 離線報告與互動清單
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -S -m tests.demo "$RUNNER_TEMP/demo"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm --prefix tests ci
+      - run: npm --prefix tests run install-browser -- --with-deps --only-shell
+      - run: npm --prefix tests test -- "$RUNNER_TEMP/demo"
+
   pinned-codex-contract:
-    name: Codex CLI 0.177.3 contract
+    name: Codex CLI 0.177.3 contract / ${{ matrix.os }} / ${{ matrix.source }}
     strategy:
       fail-fast: false
       matrix:
+        source: [standalone, npm]
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup-codex
         with:
-          node-version: "22"
-      - run: npm install --global @openai/codex@0.177.3
-      - run: codex --version | grep '0.177.3'
+          source: ${{ matrix.source }}
+          version: "0.177.3"
+      - run: codex --version | grep -Fx 'codex-cli 0.177.3'
       - run: codex exec --help > /dev/null
       - run: codex exec --help | grep -- '--json'
       - run: codex exec --help | grep -- '--output-schema'
@@ -89,17 +107,21 @@ jobs:
           codex sandbox -P :read-only -C "$GITHUB_WORKSPACE" "$git_path" diff --stat > /dev/null
 
   latest-codex-canary:
-    name: Latest stable Codex CLI canary
+    name: Latest stable Codex CLI canary / ${{ matrix.source }}
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [standalone, npm]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup-codex
         with:
-          node-version: "22"
-      - run: npm install --global @openai/codex@latest
+          source: ${{ matrix.source }}
+          version: "latest"
       - run: codex --version
       - run: codex exec --help > /dev/null
       - run: codex exec --help | grep -- '--json'
