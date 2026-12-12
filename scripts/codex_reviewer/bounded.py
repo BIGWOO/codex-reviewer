@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .scope import developer_git_environment, resolve_developer_git_details
+from .scope import GitInspector, developer_git_environment, resolve_developer_git_details
 from .prompts import DEFAULT_REVIEW_CRITERIA
 
 
@@ -73,7 +73,15 @@ class _GitPacketBuilder:
         elif kind == "commit_diff":
             normalized_scope, files, metrics = self._commit_diff(raw_scope)
         else:
-            normalized_scope, files, metrics = self._uncommitted_diff(raw_scope)
+            paths = self._validate_path_list(raw_scope.get("files"), "uncommitted_diff files")
+            inspector = GitInspector(str(self.root), self.git_path)
+            try:
+                before = inspector.workspace_digest(paths)
+                normalized_scope, files, metrics = self._uncommitted_diff(raw_scope)
+                if before != inspector.workspace_digest(paths):
+                    raise BoundedScopeError("擷取差異期間檔案、暫存區或 HEAD 已變動，請重新建立審查資料")
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                raise BoundedScopeError(str(exc)) from exc
 
         fingerprint_payload = {
             "version": BOUNDED_SCOPE_VERSION,
@@ -83,6 +91,8 @@ class _GitPacketBuilder:
         scope_fingerprint = _sha256_json(fingerprint_payload)
         scope_payload = dict(normalized_scope)
         scope_payload["metrics"] = dict(metrics)
+        if kind == "uncommitted_diff":
+            scope_payload["workspace_digest"] = before
         packet_payload = {
             "packet_version": BOUNDED_PACKET_VERSION,
             "contract": {
@@ -225,7 +235,7 @@ class _GitPacketBuilder:
         changed = set(
             self._z_paths(
                 [
-                    "diff-tree",
+                    "diff-tree", "--diff-merges=first-parent",
                     "--root",
                     "--no-commit-id",
                     "-r",
@@ -245,7 +255,7 @@ class _GitPacketBuilder:
             )
         binary = self._binary_numstat_paths(
             [
-                "diff-tree",
+                "diff-tree", "--diff-merges=first-parent",
                 "--root",
                 "--no-commit-id",
                 "-r",
@@ -269,7 +279,7 @@ class _GitPacketBuilder:
         for path in paths:
             raw_patch = self._run(
                 [
-                    "diff-tree",
+                    "diff-tree", "--diff-merges=first-parent",
                     "--root",
                     "--no-commit-id",
                     "-r",

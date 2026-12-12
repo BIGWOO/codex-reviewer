@@ -1033,7 +1033,7 @@ class CliContractTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("15 files", result.stderr)
 
-    def test_review_range_only_sizes_scope_and_does_not_rewrite_prompt(self) -> None:
+    def test_review_range_adds_pinned_scope_and_preserves_prompt(self) -> None:
         secret = "PROMPT-MUST-STAY-UNCHANGED"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1074,7 +1074,7 @@ class CliContractTests(unittest.TestCase):
         self.assertTrue(execution["stdin"].startswith(secret + "\n\n"))
         self.assertEqual(execution["stdin"].count(secret), 1)
         self.assertIn("Default review criteria:", execution["stdin"])
-        self.assertNotIn("main..HEAD", execution["stdin"])
+        self.assertIn(envelope["scope"]["resolved_value"], execution["stdin"])
         self.assertEqual(envelope["scope"]["preflight_range"], "main..HEAD")
         self.assertEqual(envelope["scope"]["kind"], "custom")
 
@@ -1100,7 +1100,7 @@ class CliContractTests(unittest.TestCase):
             )
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("large", result.stderr.lower())
+        self.assertIn("--review-range", result.stderr)
 
     def test_doctor_rejects_malformed_health_output_and_works_outside_repo(
         self,

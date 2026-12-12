@@ -27,6 +27,31 @@ ERROR_DETAIL_LIMIT = 8000
 ITEM_WARNING_DETAIL_LIMIT = 500
 
 
+def review_directory(root: Path) -> Path:
+    """Use the same private directory across callers, even with different TMPDIRs."""
+    root = root.resolve()
+    if os.name == "nt":
+        candidates = (Path.home() / "AppData/Local/codex-reviewer/runtime",
+                      Path(tempfile.gettempdir()) / "codex-reviewer")
+    else:
+        candidates = (Path.home() / ".cache/codex-reviewer/runtime",
+                      Path("/tmp") / f"codex-reviewer-{os.getuid()}")
+    for path in candidates:
+        try:
+            if path.is_symlink() or path.resolve().is_relative_to(root):
+                continue
+            path.mkdir(mode=0o700, exist_ok=True, parents=True)
+            if os.name != "nt":
+                info = path.stat()
+                if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    continue
+            if path.is_dir() and os.access(path, os.W_OK | os.X_OK):
+                return path.resolve()
+        except OSError:
+            continue
+    raise OSError("找不到專案外可寫入的私人暫存目錄")
+
+
 class _ReviewInterrupted(BaseException):
     def __init__(self, signum: int):
         self.signum = signum
@@ -887,12 +912,8 @@ class CodexProcessRunner:
         if os.name == "nt":
             lock_key = os.path.normcase(lock_key)
         digest = hashlib.sha256(lock_key.encode("utf-8")).hexdigest()
-        lock_directory = Path(tempfile.gettempdir()) / "codex-reviewer-locks"
-        lock_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        try:
-            lock_directory.chmod(0o700)
-        except OSError:
-            pass
+        root = Path(lock_key[5:]) if lock_key.startswith("root:") else Path.cwd()
+        lock_directory = review_directory(root)
         lock_path = lock_directory / f"{digest}.lock"
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
         if hasattr(os, "O_NOFOLLOW"):

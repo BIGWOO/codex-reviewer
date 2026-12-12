@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -55,7 +56,7 @@ class ReviewScope:
         if self.kind == "base":
             return f"Review the changes on the current branch against merge-base with {self.value}."
         if self.kind == "commit":
-            return f"Review only the changes introduced by commit {self.value}."
+            return f"Review only the changes introduced by commit {self.value}. Compare against its first parent (empty tree for a root commit)."
         if self.kind == "uncommitted":
             return (
                 "Review all staged, unstaged, and untracked changes in this repository."
@@ -253,6 +254,28 @@ def developer_git_environment(
     return env
 
 
+def protect_sources(scope, destinations):
+    """Reject every output before opening any, including aliases of reviewed files."""
+    outputs = [Path(name).expanduser() for name in destinations if name]
+    if not outputs or not scope:
+        return
+    if scope.get("manifest"):
+        for entry in scope["manifest"]:
+            protect_sources(dict(entry, repository=entry["repo"]), outputs)
+        return
+    paths = scope.get("files") or scope.get("metrics", {}).get("paths", [])
+    if not paths:
+        return
+    root = Path(scope["repository"])
+    for item in paths:
+        source = root / (item["path"] if isinstance(item, dict) else item)
+        for output in outputs:
+            if output.resolve() == source.resolve() or (
+                output.exists() and source.exists() and output.samefile(source)
+            ):
+                raise ScopeError(f"輸出路徑不可覆寫受審檔案 {source.name}")
+
+
 class GitInspector:
     """Inspect Git scopes outside the Codex sandbox for deterministic preflight sizing."""
 
@@ -282,6 +305,9 @@ class GitInspector:
         repository_error = self.validate_repository()
         if repository_error:
             raise ScopeError(repository_error)
+        root = self.root()
+        if root != self.cwd:
+            return GitInspector(root, self.git_path, self.timeout).metrics(scope)
         if scope.kind == "uncommitted":
             return self._uncommitted_metrics()
         if scope.kind == "base" and scope.value:
@@ -295,7 +321,66 @@ class GitInspector:
             return self._commit_metrics(scope.value)
         raise ScopeError(f"Unsupported or incomplete Git scope: {scope.kind}")
 
-    def _verify_ref(self, ref: str) -> None:
+    def root(self) -> str:
+        if self.git_path and Path(self.cwd).is_dir():
+            result = self._run(["rev-parse", "--show-toplevel"])
+            if result.returncode == 0:
+                return str(Path(result.stdout.rstrip("\n")).resolve())
+        return self.cwd
+
+    def workspace_digest(self, paths: Sequence[str]) -> str:
+        """Bind the selected files to both their index and working tree contents."""
+        digest = hashlib.sha256()
+        head = self._run(["rev-parse", "--verify", "--quiet", "HEAD"], text=False)
+        if head.returncode not in (0, 1):
+            raise ScopeError("無法確認工作區比較基準")
+        digest.update(head.stdout if head.returncode == 0 else b"unborn")
+        if not paths:
+            return digest.hexdigest()
+        index = self._run(["--literal-pathspecs", "ls-files", "--stage", "-z", "--", *paths], text=False)
+        if index.returncode:
+            raise ScopeError("無法確認暫存區版本")
+        digest.update(index.stdout)
+        gitlinks = {
+            os.fsdecode(record.split(b"\t", 1)[1])
+            for record in index.stdout.split(b"\0") if record.startswith(b"160000 ")
+        }
+        for relative in paths:
+            path = Path(self.cwd) / relative
+            digest.update(os.fsencode(relative) + b"\0")
+            if not path.parent.resolve().is_relative_to(Path(self.cwd)):
+                raise ScopeError("受審檔案位於專案外")
+            if path.is_symlink():
+                digest.update(b"link:" + os.fsencode(os.readlink(path)))
+            elif relative in gitlinks and path.is_dir():
+                if not (path / ".git").exists():
+                    raise ScopeError(f"子模組 {relative} 尚未初始化，無法核對版本")
+                child = GitInspector(str(path), self.git_path, self.timeout)
+                commit = child._run(["rev-parse", "--verify", "HEAD"], text=False)
+                state = child._run(["status", "--porcelain", "-z", "--ignore-submodules=none"], text=False)
+                if commit.returncode or state.returncode or state.stdout:
+                    raise ScopeError(f"子模組 {relative} 有未提交變更或無法核對，請分開審查")
+                digest.update(b"gitlink:" + commit.stdout)
+            elif path.is_file():
+                if not path.resolve().is_relative_to(Path(self.cwd)):
+                    raise ScopeError("受審檔案位於專案外")
+                blob = hashlib.sha256()
+                with path.open("rb") as handle:
+                    for chunk in iter(lambda: handle.read(1048576), b""):
+                        blob.update(chunk)
+                digest.update(b"file:" + bytes([bool(path.stat().st_mode & 0o111)]) + blob.digest())
+            else:
+                digest.update(b"absent")
+        return digest.hexdigest()
+
+    def resolve(self, scope: ReviewScope) -> ReviewScope:
+        if scope.value and scope.kind in {"commit", "base"}:
+            return ReviewScope(scope.kind, self._verify_ref(scope.value))
+        if scope.value and scope.kind == "range":
+            return ReviewScope("range", self._validate_range(scope.value))
+        return scope
+
+    def _verify_ref(self, ref: str) -> str:
         if not ref or "\x00" in ref or "\n" in ref:
             raise ScopeError("Git ref must be a non-empty single-line value")
         result = self._run(
@@ -310,13 +395,14 @@ class GitInspector:
         if result.returncode != 0:
             raise ScopeError(f"Git ref does not resolve to a commit: {ref}")
 
-    def _validate_range(self, value: str) -> None:
+        return result.stdout.strip()
+
+    def _validate_range(self, value: str) -> str:
         delimiter = "..." if "..." in value else ".." if ".." in value else None
         if not delimiter:
             raise ScopeError(f"Review range must use '..' or '...': {value}")
         left, right = value.split(delimiter, 1)
-        self._verify_ref(left)
-        self._verify_ref(right)
+        return self._verify_ref(left) + delimiter + self._verify_ref(right)
 
     def _diff_metrics(self, revisions: Sequence[str]) -> DiffMetrics:
         paths = self._z_paths(
@@ -333,7 +419,7 @@ class GitInspector:
         )
 
     def _commit_metrics(self, commit: str) -> DiffMetrics:
-        base_args = ["diff-tree", "--root", "--no-commit-id", "-r"]
+        base_args = ["diff-tree", "--root", "--diff-merges=first-parent", "--no-commit-id", "-r"]
         paths = self._z_paths(
             [*base_args, "--name-only", "-z", "--end-of-options", commit]
         )

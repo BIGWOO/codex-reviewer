@@ -445,8 +445,12 @@ class CodexReviewer:
         warnings = list(self._base_warnings)
         metrics: Optional[DiffMetrics] = None
         root = str(Path(self.cwd or os.getcwd()).expanduser().resolve())
-        self._resource_roots = list(dict.fromkeys([root, *self.add_dirs]))
+        self._resource_roots = list(dict.fromkeys(
+            GitInspector(path).root() for path in (root, *self.add_dirs)
+        ))
         self._manifest_scopes = []
+        if self.scope_manifest and self.review_range:
+            return None, warnings, "--scope-manifest cannot be combined with --review-range"
         if self.scope_manifest:
             if scope.kind != "custom":
                 return (
@@ -455,11 +459,15 @@ class CodexReviewer:
                     "--scope-manifest is only valid for generic custom scopes",
                 )
             try:
-                self._manifest_scopes = load_scope_manifest(self.scope_manifest)
+                entries = load_scope_manifest(self.scope_manifest)
                 measured: List[Tuple[str, DiffMetrics]] = []
                 manifest_payload: List[Dict[str, object]] = []
-                for entry in self._manifest_scopes:
+                for entry in entries:
                     inspector = GitInspector(entry.repo)
+                    entry = ManifestScope(inspector.root(), inspector.resolve(entry.scope))
+                    if any(prev.repo == entry.repo for prev in self._manifest_scopes):
+                        raise ScopeError("Manifest lists the same repository more than once")
+                    self._manifest_scopes.append(entry)
                     if self.git_path is None:
                         self.git_path = inspector.git_path
                     entry_metrics = inspector.metrics(entry.scope)
@@ -483,13 +491,17 @@ class CodexReviewer:
             ReviewScope("range", self.review_range) if use_review_range else scope
         )
         if self.review_range and not use_review_range:
-            warnings.append(
-                "--review-range is ignored for native/structured sizing; the actual review scope was measured"
-            )
+            return None, warnings, "--review-range 只適用於通用模式，請移除它或改用 custom"
+
         if metrics is None and sizing_scope.kind != "custom":
             try:
                 inspector = self._inspector()
-                metrics = inspector.metrics(sizing_scope)
+                sizing_scope = inspector.resolve(sizing_scope)
+                if scope.kind == "base":
+                    head = inspector.resolve(ReviewScope("commit", "HEAD")).value
+                    metrics = inspector.metrics(ReviewScope("range", f"{sizing_scope.value}...{head}"))
+                else:
+                    metrics = inspector.metrics(sizing_scope)
             except ScopeError as exc:
                 return None, warnings, str(exc)
             if metrics:
@@ -557,8 +569,18 @@ class CodexReviewer:
                 return None, warnings, error
 
         payload: Dict[str, object] = dict(scope.to_dict())
+        payload["repository"] = self._resource_roots[0]
+        if sizing_scope.value:
+            payload["resolved_value"] = sizing_scope.value
+        if scope.kind == "base":
+            payload["resolved_head"] = head
         if metrics is not None:
             payload["metrics"] = metrics.to_dict()
+            if scope.kind == "uncommitted":
+                try:
+                    payload["workspace_digest"] = GitInspector(self._resource_roots[0]).workspace_digest(metrics.paths)
+                except (ScopeError, OSError, subprocess.SubprocessError) as exc:
+                    return None, warnings, str(exc)
         if manifest_payload:
             payload["manifest"] = manifest_payload
         if use_review_range:
@@ -765,6 +787,11 @@ class CodexReviewer:
             return self._failure(
                 "native", scope_error or "Could not resolve native scope", scope
             )
+        scope = ReviewScope(scope.kind, scope_payload.get("resolved_value"))
+        if scope.kind == "commit":
+            parents = self._inspector()._run(["rev-list", "--parents", "-1", scope.value])
+            if parents.returncode or len(parents.stdout.split()) > 2:
+                return self._failure("native", "Use structured-review for first-parent merge review", scope)
         spec = self._builder().native(scope, prompt=prompt or None, title=title)
         return self._execute(
             spec,
@@ -782,6 +809,8 @@ class CodexReviewer:
         uncommitted: bool = False,
         instructions: Optional[str] = None,
     ) -> Dict[str, object]:
+        if any(value is not None and not value.strip() for value in (base, commit)):
+            return self._failure("structured", "--base 與 --commit 不可為空")
         choices = int(bool(base)) + int(bool(commit)) + int(uncommitted)
         if choices != 1:
             return self._failure(
@@ -811,6 +840,7 @@ class CodexReviewer:
             return self._failure(
                 "structured", scope_error or "Could not resolve structured scope", scope
             )
+        scope = ReviewScope(scope.kind, scope_payload.get("resolved_value"))
         extra = instructions or self.instructions
         prompt = (
             "Act only as a read-only code reviewer. "
@@ -821,6 +851,8 @@ class CodexReviewer:
             "Return only JSON matching the supplied schema."
         )
         prompt += f"\n\nDefault review criteria:\n{DEFAULT_REVIEW_CRITERIA}"
+        if scope.kind == "base":
+            prompt += f"\nUse the exact diff {scope.value}...{scope_payload['resolved_head']}."
         if extra:
             prompt += f"\n\nAdditional review instructions:\n{extra}"
         spec = self._builder(schema_file=schema).generic(prompt)
@@ -925,6 +957,8 @@ class CodexReviewer:
                 "generic", scope_error or "Could not resolve review scope", scope
             )
         full_prompt = f"{prompt}\n\nDefault review criteria:\n{DEFAULT_REVIEW_CRITERIA}"
+        if scope_payload.get("resolved_value"):
+            full_prompt += f"\nAuthoritative scope: review only git diff {scope_payload['resolved_value']}."
         if self._manifest_scopes:
             declared = "\n".join(
                 f"- {entry.repo}: {entry.scope.prompt_instruction()}"
@@ -979,6 +1013,8 @@ class CodexReviewer:
     def diff_review(
         self, base: str = "main", head: str = "HEAD", instructions: str = ""
     ) -> Dict[str, object]:
+        if self.scope_manifest:
+            return self._failure("generic", "diff cannot be combined with --scope-manifest")
         prompt = (
             f"Review only the git diff between {base} and {head}. Focus on regressions, compatibility, security, "
             "performance, error handling, and missing tests. Verify each finding was introduced by this diff."

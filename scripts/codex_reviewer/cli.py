@@ -199,7 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--review-range",
-        help="Generic Git range used only for preflight sizing; it never rewrites the review prompt.",
+        help="Generic Git range used for sizing and passed to the reviewer as the authoritative scope.",
     )
     parser.add_argument(
         "--scope-manifest",
@@ -543,6 +543,7 @@ def run_from_args(args: argparse.Namespace) -> Dict[str, object]:
         "native-review",
         "structured-review",
         "bounded-review",
+        "diff",
         "doctor",
     }:
         return _error(
