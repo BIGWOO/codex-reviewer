@@ -311,19 +311,23 @@ def html_report(view, *, inline=False):
     data = json.dumps(view, ensure_ascii=False, separators=(",", ":"))
     for token in ("<", ">", "&", "\u2028", "\u2029"):
         data = data.replace(token, f"\\u{ord(token):04x}")
+    english = view.get("lang") == "en"
+    lang = "en" if english else "zh-Hant"
+    title = "Code review" if english else "程式碼審查"
     fragment = TEMPLATE.read_text(encoding="utf-8").replace("__INLINE__", str(inline).lower())
+    fragment = fragment.replace("__LANG__", lang)
     fragment = fragment.replace("__REPORT_DATA__", data)
     if inline:
         if len(fragment.encode()) >= 1_000_000:
             raise ValueError("互動清單超過大小限制，請使用 Markdown 或獨立 HTML")
         return fragment
     return (
-        """<!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8">
+        f"""<!doctype html>
+<html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Codex Reviewer · 程式碼審查</title>
-<style>:root{color-scheme:light dark}body{margin:0 auto;max-width:840px;background:light-dark(#f5f6f8,#161616)}</style>
+<title>Codex Reviewer · {title}</title>
+<style>:root{{color-scheme:light dark}}body{{margin:0 auto;max-width:840px;background:light-dark(#f5f6f8,#161616)}}</style>
 </head><body>"""
         + fragment
         + "</body></html>\n"

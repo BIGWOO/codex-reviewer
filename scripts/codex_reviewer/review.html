@@ -1,4 +1,4 @@
-<div id="cr-inspection" class="viz-dotted-background" lang="zh-Hant">
+<div id="cr-inspection" class="viz-dotted-background" lang="__LANG__">
   <section class="cr-board" aria-label="Codex Reviewer 審查清單">
     <header class="cr-top">
       <div class="cr-meta"><span>Codex Reviewer</span><code></code><span class="cr-mode"></span></div>
@@ -11,7 +11,7 @@
     </header>
     <div class="cr-body"></div>
     <footer class="cr-bottom">
-      <label class="cr-all cursor-interaction"><input type="checkbox" class="cursor-interaction">全選</label>
+      <label class="cr-all cursor-interaction"><input type="checkbox" class="cursor-interaction"><span>全選</span></label>
       <span class="cr-count" aria-live="polite">已選 0 項</span>
       <button type="button" class="cursor-interaction cr-combine primary" disabled>預覽要修的項目</button>
     </footer>
@@ -135,12 +135,24 @@ const root=document.getElementById('cr-inspection');
 const get=s=>root.querySelector(s);
 const report=__REPORT_DATA__;
 const data=report.items;
+const en=root.lang==='en';
+const count=(n,unit)=>n+' '+unit+(n===1?'':'s');
+if(en){
+ get('.cr-board').setAttribute('aria-label','Code review');
+ get('.cr-draft').setAttribute('aria-label','Fix request');
+ get('.cr-coverage summary').textContent='View scope';
+ get('.cr-all span').textContent='Select all';
+ get('.cr-combine').textContent='Preview selected fixes';
+ get('.cr-back').textContent='Back to list';
+ get('.cr-send').textContent='Request fixes';
+}
 const host=__INLINE__ ? window.openai : null;
 const canSend=typeof host?.sendFollowUpMessage==='function';
 get('.cr-meta code').textContent=report.scope;
 get('.cr-mode').textContent=report.model+' · '+report.effort;
 get('h2').textContent=report.status;
-get('.cr-overview span').textContent=(Number.isInteger(report.files)?report.files+' 個檔案 · ':'')+data.length+' 項發現';
+const files=Number.isInteger(report.files)?(en?count(report.files,'file'):report.files+' 個檔案')+' · ':'';
+get('.cr-overview span').textContent=files+(en?count(data.length,'finding'):data.length+' 項發現');
 get('.cr-advice').textContent=report.summary;
 if(report.cheer){
  const line=get('.cr-cheer');
@@ -158,7 +170,7 @@ for(const outcome of report.outcomes||[]){
 }
 for(const gap of report.gaps){
  const line=document.createElement('div');
- line.textContent='還缺的證據　'+gap;
+ line.textContent=(en?'Missing evidence · ':'還缺的證據　')+gap;
  get('.cr-gaps').append(line);
 }
 const container=get('.cr-body'), all=get('.cr-all input'), batch=get('.cr-combine'), draft=get('.cr-draft'), letter=get('.cr-letter');
@@ -187,27 +199,31 @@ function refresh(){
  const n=chosen().length;
  all.checked=n>0&&n===data.length;all.indeterminate=n>0&&n<data.length;
  batch.disabled=n===0;
- get('.cr-count').textContent='已選 '+n+' 項';
+ get('.cr-count').textContent=en?n+' selected':'已選 '+n+' 項';
 }
 function hideDraft(){draft.hidden=true;draftKeys=[]}
 function requestFor(keys){
- return '請核對審查 '+report.key+' 的原始結果與目前版本，只修第 '+keys.map(k=>k.slice(1)).join('、')+
+ const ids=keys.map(k=>k.slice(1));
+ if(en)return 'Compare review '+report.key+' with the current files. Fix only '+(ids.length===1?'finding ':'findings ')+(ids.length===2?ids.join(' and '):ids.join(', '))+
+ '. Verify each fix and report back. Preserve other changes. Do not create a branch, commit, push, or deploy.';
+ return '請核對審查 '+report.key+' 的原始結果與目前版本，只修第 '+ids.join('、')+
  ' 項。修正後逐項驗證並回報。保留其他變更，不建立分支、不提交、不推送、不部署。';
 }
 function draftFor(keys){
  if(sending)return;
  draftKeys=keys.slice();
  const set=data.filter(d=>draftKeys.includes(d.id));
- get('.cr-dhead strong').textContent='交辦草稿 · '+set.length+' 項';
+ get('.cr-dhead strong').textContent=en?'Fix request · '+count(set.length,'finding'):'交辦草稿 · '+set.length+' 項';
  letter.replaceChildren();
  function line(t){const p=document.createElement('p');p.textContent=t;letter.append(p)}
  set.forEach(d=>{
-   line(d.id.slice(1)+'. '+d.name+'（'+d.file+' 第 '+d.line+' 行）');
-   line('預期改變　'+d.fix);
-   line('驗證方式　'+d.check);
+   line(d.id.slice(1)+'. '+d.name+(en?' ('+d.file+':'+d.line+')':'（'+d.file+' 第 '+d.line+' 行）'));
+   line((en?'Change · ':'預期改變　')+d.fix);
+   line((en?'Check · ':'驗證方式　')+d.check);
  });
  line(requestFor(keys));
  note.textContent=canSend?'尚未送出。請核對範圍後再交辦。':'僅供預覽。將最後一段貼回原對話，才會交辦修正。';
+ if(en)note.textContent=canSend?'Check the selection before sending.':'Preview only. Paste the last paragraph into the original chat to request these fixes.';
  send.hidden=!canSend;
  draft.hidden=false;
 }
@@ -230,10 +246,11 @@ function expand(r,b){r.body.hidden=!b;r.toggle.setAttribute('aria-expanded',Stri
 function source(r,b){
  r.code.hidden=!b;
  r.src.setAttribute('aria-expanded',String(b));
- r.src.querySelector('span').textContent=b?'收起證據':'看證據';
+ r.src.querySelector('span').textContent=en?(b?'Hide evidence':'Show evidence'):(b?'收起證據':'看證據');
 }
 function example(r,b){
- r.ex.hidden=!b;r.tell.setAttribute('aria-expanded',String(b));r.tell.textContent=b?'收起例子':'舉個例子';
+ r.ex.hidden=!b;r.tell.setAttribute('aria-expanded',String(b));
+ r.tell.textContent=en?(b?'Hide example':'Show example'):(b?'收起例子':'舉個例子');
 }
 data.forEach((d,i)=>{
  if(d.file!==last){
@@ -243,19 +260,25 @@ data.forEach((d,i)=>{
  }
  const node=details.content.firstElementChild.cloneNode(true),q=s=>node.querySelector(s);
  const r={d,node,box:q('input'),toggle:q('.cr-toggle'),body:q('.cr-detail'),src:q('.cr-source'),code:q('.cr-code')};
- r.box.setAttribute('aria-label','選取 '+d.name);
+ r.box.setAttribute('aria-label',(en?'Select ':'選取 ')+d.name);
+ if(en){
+   q('.cr-recommendation strong').textContent='Suggested fix';
+   q('.cr-single').textContent='Preview this fix';
+   q('.cr-open').textContent='Ask the agent to open the source';
+ }
  const id=document.createElement('span');id.className='cr-id';id.textContent=d.id.slice(1)+'.';
  q('.cr-summary').append(id,document.createTextNode(d.name));
  q('.cr-level').textContent=d.level;
  q('.cr-level').classList.toggle('major',d.priority<=1);
  q('.cr-evidence').textContent=d.evidence;
  q('.cr-impact').textContent=d.impact;
- r.ex=q('.cr-example');r.tell=q('.cr-tell');r.ex.textContent='假設情境　'+d.example;
+ r.ex=q('.cr-example');r.tell=q('.cr-tell');r.ex.textContent=(en?'Example · ':'假設情境　')+d.example;
  r.ex.id='cr-example-'+d.id;r.tell.setAttribute('aria-controls',r.ex.id);
  r.tell.onclick=()=>{example(r,r.ex.hidden);save()};
  q('.cr-recommendation span').textContent=d.fix;
- q('.cr-fileline').textContent=d.file+' · 第 '+d.line+(d.end!==d.line?'–'+d.end:'')+' 行 · '+d.revision;
- q('.cr-test').textContent='如何驗證　'+d.check;
+ const range=d.line+(d.end!==d.line?'–'+d.end:'');
+ q('.cr-fileline').textContent=d.file+(en?':'+range:' · 第 '+range+' 行')+' · '+d.revision;
+ q('.cr-test').textContent=(en?'How to check · ':'如何驗證　')+d.check;
  if(d.code){q('pre').hidden=false;q('pre').textContent=d.code}
  const open=q('.cr-open');
  open.hidden=!canSend;
@@ -282,7 +305,7 @@ data.forEach((d,i)=>{
  r.box.onchange=()=>{hideDraft();refresh();save()};
  q('.cr-single').onclick=()=>{draftFor([d.id]);draft.querySelector('button').focus({preventScroll:true});draft.scrollIntoView({block:'nearest'})};
  container.append(node);rows.push(r);
- expand(r,i===0);source(r,false);
+ expand(r,i===0);source(r,false);example(r,false);
 });
 all.onchange=()=>{rows.forEach(r=>r.box.checked=all.checked);hideDraft();refresh();save()};
 batch.onclick=()=>{draftFor(chosen());draft.scrollIntoView({block:'nearest'})};
