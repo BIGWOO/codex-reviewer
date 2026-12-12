@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tests.helpers import make_fake_codex, read_fake_log
+from tests.helpers import init_git_fixture, make_fake_codex, read_fake_log, run_cli
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -42,6 +42,111 @@ def model(slug: str, efforts: tuple[str, ...], *, fast: bool = False) -> ModelIn
 
 
 class CodexBinaryTests(unittest.TestCase):
+    def isolated_cli_env(self, root: Path) -> dict[str, str]:
+        tools = root / "bin"
+        tools.mkdir()
+        (tools / "python3").symlink_to(sys.executable)
+        (tools / "git").symlink_to(shutil.which("git"))
+        return {
+            "HOME": str(root), "CODEX_HOME": str(root), "CODEX_INSTALL_DIR": str(root / "missing"),
+            "CODEX_REVIEWER_CODEX_BIN": "", "CODEX_REVIEWER_AUTO_UPDATE": "0",
+            "PROBE_LOG": str(root / "probes"), "FAKE_CODEX_LOG": str(root / "calls"),
+            "PATH": str(tools),
+        }
+
+    def test_review_and_doctor_skip_node_and_npm_with_supported_standalone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = init_git_fixture(root / "repo")
+            standalone = make_fake_codex(root / "packages" / "standalone")
+            env = self.isolated_cli_env(root)
+            env["CODEX_INSTALL_DIR"] = str(standalone.parent)
+            wrappers = root / "node_modules" / "@openai" / "codex" / "bin"
+            wrappers.mkdir(parents=True)
+            for name in ("npm", "node", "codex"):
+                executable = wrappers / name
+                executable.write_text('#!/bin/sh\necho "$0" >> "$PROBE_LOG"\nexit 1\n')
+                executable.chmod(0o755)
+            # The npm launcher is first on PATH. Standalone is discoverable by location only.
+            env["PATH"] = os.pathsep.join([str(wrappers), env["PATH"]])
+            for args in (["doctor"], ["doctor", "--codex-bin", str(standalone)],
+                         ["review", "--commit", "HEAD"], ["review", "--dry-run", "--commit", "HEAD"]):
+                result = run_cli(*args, "--cd", str(repo), "--result-json", str(root / "result.json"), env=env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads((root / "result.json").read_text())["binary"],
+                                 str(standalone.resolve()))
+                self.assertFalse((root / "probes").exists(), args)
+
+    def test_extensionless_node_launcher_is_only_used_as_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repo = init_git_fixture(root / "repo")
+            env = self.isolated_cli_env(root)
+            standalone = make_fake_codex(root / "packages" / "standalone")
+            env["CODEX_INSTALL_DIR"] = str(standalone.parent)
+            target = make_fake_codex(root / "node_modules" / "@openai" / "codex", "0.178.0")
+            target = target.rename(target.with_name("codex.js"))
+            launcher = root / "bin" / "codex"
+            launcher.write_text(f'#!/bin/sh\nexec node "$HOME/{target.relative_to(root)}" "$@"\n')
+            launcher.chmod(0o755)
+            node = root / "bin" / "node"
+            node.write_text('#!/bin/sh\necho "$1" >> "$PROBE_LOG"\nexec "$@"\n')
+            node.chmod(0o755)
+            output = root / "result.json"
+            for args in (["doctor"], ["review", "--commit", "HEAD"]):
+                result = run_cli(*args, "--cd", repo, "--result-json", output, env=env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(output.read_text())["binary"], str(standalone))
+                self.assertFalse((root / "probes").exists(), args)
+
+            (standalone.parent / ".fake_version").write_text("0.159.3")
+            result = run_cli("doctor", "--cd", repo, "--result-json", output, env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            report = json.loads(output.read_text())
+            self.assertEqual(report["binary"], str(launcher))
+            self.assertEqual(report["install_method"], "npm")
+            self.assertIn(str(target), (root / "probes").read_text())
+
+    def test_doctor_reports_all_inspected_npm_versions_without_rechecking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repo = init_git_fixture(root / "repo")
+            env = self.isolated_cli_env(root)
+            package = root / "node_modules" / "@openai" / "codex"
+            older = make_fake_codex(package, "0.177.3")
+            newer = make_fake_codex(package, "0.178.0")
+            env["PATH"] = os.pathsep.join([str(older.parent), str(newer.parent), env["PATH"]])
+            output = root / "result.json"
+            result = run_cli("doctor", "--cd", repo, "--result-json", output, env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            report = json.loads(output.read_text())
+            drift = next(c for c in report["diagnostics"] if c["name"] == "binary_drift")
+            self.assertEqual(drift["status"], "warn")
+            self.assertEqual(drift["detail"]["selected"], str(newer))
+            candidates = drift["detail"]["path_candidates"]
+            self.assertEqual([c["version"] for c in candidates], ["codex-cli 0.177.3", "codex-cli 0.178.0"])
+            calls = read_fake_log(root / "calls")
+            self.assertEqual(sum(c["argv"] == ["--version"] for c in calls), 2)
+
+    def test_npm_fallback_only_queries_global_prefix_when_path_is_insufficient(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            standalone = make_fake_codex(root / "packages" / "standalone")
+            launcher = make_fake_codex(root / "node_modules" / "@openai" / "codex", "0.178.0")
+            with mock.patch.dict(os.environ, {CODEX_BIN_ENV: ""}), \
+                    mock.patch.object(CodexBinary, "_path_candidates", return_value=[str(launcher), str(standalone)]), \
+                    mock.patch.object(CodexBinary, "_npm_global_candidates") as lookup:
+                self.assertEqual(CodexBinary.discover().path, str(standalone.resolve()))
+                self.assertEqual(CodexBinary.discover(str(launcher)).path, str(launcher.resolve()))
+                (standalone.parent / ".fake_version").write_text("0.159.3")
+                self.assertEqual(CodexBinary.discover().path, str(launcher.resolve()))
+                lookup.assert_not_called()
+            with mock.patch.dict(os.environ, {CODEX_BIN_ENV: ""}), \
+                    mock.patch.object(CodexBinary, "_path_candidates", return_value=[str(standalone)]), \
+                    mock.patch.object(CodexBinary, "_npm_global_candidates", return_value=[str(launcher)]) as lookup:
+                self.assertEqual(CodexBinary.discover().path, str(launcher.resolve()))
+                lookup.assert_called_once_with()
+
     def test_path_discovery_selects_highest_stable_version(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

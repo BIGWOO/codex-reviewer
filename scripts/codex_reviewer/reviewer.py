@@ -16,6 +16,7 @@ from .bounded import BoundedPacket, checked_packet
 from .catalog import (
     DEFAULT_MODEL,
     DEFAULT_PRESET,
+    INSTALL_NPM,
     PRESET_EFFORTS,
     MIN_CODEX_VERSION,
     CodexBinary,
@@ -1129,8 +1130,15 @@ def run_doctor(
     add("update", update_status, update_outcome.to_dict())
 
     candidates = []
-    for path in CodexBinary._path_candidates("codex"):
-        inspected = CodexBinary._inspect("codex", path, 10)
+    inspected_paths = list(binary.inspections)
+    if not inspected_paths:
+        # An explicit pin bypasses discovery. Only compare non-Node alternatives.
+        if binary.path:
+            inspected_paths.append(binary)
+        for path in CodexBinary._path_candidates("codex"):
+            if path != binary.path and CodexBinary._classify_install_method(path) != INSTALL_NPM:
+                inspected_paths.append(CodexBinary._inspect("codex", path, 10))
+    for inspected in inspected_paths:
         candidates.append(
             {
                 "path": inspected.path,

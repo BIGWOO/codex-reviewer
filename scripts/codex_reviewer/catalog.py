@@ -7,7 +7,7 @@ import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -60,33 +60,49 @@ class CodexBinary:
     prerelease: Optional[str] = None
     install_method: str = INSTALL_OTHER
     error: Optional[str] = None
+    # One discovery snapshot. Keep even unselected versions for doctor.
+    inspections: Tuple[CodexBinary, ...] = field(default=(), compare=False, repr=False)
 
     @classmethod
     def discover(
         cls, requested: Optional[str] = None, timeout: int = 10
     ) -> "CodexBinary":
         env_value = os.environ.get(CODEX_BIN_ENV)
-        if requested is not None or env_value:
+        pinned = requested is not None or bool(env_value)
+        if pinned:
             requested_value = requested or env_value or "codex"
             candidates = cls._explicit_candidates(requested_value)
         else:
             requested_value = "codex"
             candidates = cls._path_candidates("codex")
-        if not candidates:
+        inspected = []
+        npm_paths = []
+        for path in candidates:
+            # Running the npm launcher even for --version would start Node.
+            if not pinned and cls._classify_install_method(path) == INSTALL_NPM:
+                npm_paths.append(path)
+            else:
+                inspected.append(cls._inspect(requested_value, path, timeout))
+        if not pinned and not any(item.supported for item in inspected):
+            inspected.extend(cls._inspect(requested_value, path, timeout) for path in npm_paths)
+            if not any(item.supported for item in inspected):
+                inspected.extend(
+                    cls._inspect(requested_value, path, timeout)
+                    for path in cls._npm_global_candidates() if path not in candidates
+                )
+        if not inspected:
             return cls(
                 requested=requested_value,
                 path=None,
                 error=f"Codex CLI not found: {requested_value}",
             )
-        inspected = [
-            cls._inspect(requested_value, path, timeout) for path in candidates
-        ]
-        if requested is not None or env_value:
+        if pinned:
             return inspected[0]
         # Prefer the newest stable CLI. PATH order breaks ties.
         stable = [item for item in inspected
                   if item.version and not item.prerelease and not item.error]
-        return max(stable or inspected, key=lambda item: item.version or (0, 0, 0))
+        selected = max(stable or inspected, key=lambda item: item.version or (0, 0, 0))
+        return replace(selected, inspections=tuple(inspected))
 
     @staticmethod
     def _explicit_candidates(requested: str) -> List[str]:
@@ -117,10 +133,7 @@ class CodexBinary:
                 if resolved not in seen:
                     seen.add(resolved)
                     candidates.append(resolved)
-        for candidate in (
-            *CodexBinary._npm_global_candidates(),
-            *CodexBinary._standalone_candidates(),
-        ):
+        for candidate in CodexBinary._standalone_candidates():
             if candidate not in seen:
                 seen.add(candidate)
                 candidates.append(candidate)
@@ -204,9 +217,14 @@ class CodexBinary:
         if "/packages/standalone/" in normalized:
             return INSTALL_STANDALONE
         try:
-            if Path(path).suffix.lower() in {".cmd", ".bat", ".js"}:
-                head = Path(path).read_text(encoding="utf-8", errors="ignore")[:4096]
-                if "node_modules" in head and "@openai" in head and "codex" in head:
+            if Path(path).suffix.lower() in {"", ".cmd", ".bat", ".js"}:
+                # Unix package managers also create extensionless shell launchers.
+                with open(path, "rb") as stream:
+                    head = stream.read(4096).lower()
+                if b"\0" in head:
+                    return INSTALL_OTHER
+                package = all(part in head for part in (b"node_modules", b"@openai", b"codex"))
+                if package or (b"codex.js" in head and b"node" in head):
                     return INSTALL_NPM
         except OSError:
             pass
