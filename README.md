@@ -45,7 +45,9 @@ printf '%s\n' "$OUT/demo.html"
 <a id="quick-start"></a>
 ## 開始使用
 
-需要 Python 3.10 以上版本、Git、已登入的穩定版 Codex CLI `0.177.3` 以上，以及能使用 Astra 的帳號。內建審查與報告只用 Python 標準函式庫。
+**使用 Codex 獨立版，日常審查完全不需要 Node.js 或 npm。** 審查、複查、產生互動清單和離線報告都能直接使用。內建格式只用 Python 標準函式庫。
+
+準備 Python 3.10 以上版本、Git，以及能使用 Astra 的帳號。請依 [官方安裝說明](https://learn.chatgpt.com/docs/codex/cli) 安裝獨立版 Codex CLI，登入後確認穩定版至少為 `0.177.3`。已經有合用的 CLI 就不用重裝。
 
 ```bash
 git clone https://github.com/BIGWOO/codex-reviewer.git "$HOME/.agents/skills/codex-reviewer"
@@ -53,7 +55,9 @@ REVIEW="$HOME/.agents/skills/codex-reviewer/scripts/codex_review.py"
 python3 "$REVIEW" doctor
 ```
 
-已經安裝過就直接從 `REVIEW=...` 開始。診斷會列出選定的 CLI、模型清單、登入設定和 Git 狀態。實際能否使用模型，要以一次完成的審查為準。多個版本並存時選最新穩定版，也可用 `--codex-bin` 指定。預設不安裝或升級。更新選項見 [CLI 參考](references/codex_cli_reference.md#安裝來源與自動更新)。
+已安裝技能就直接從 `REVIEW=...` 開始。`doctor` 會列出選用的 CLI、模型、登入設定和 Git 狀態。實際能否使用模型，要以一次完成的審查為準。
+
+Reviewer 先找 PATH 和官方安裝目錄中不需要 npm 啟動的 CLI。只要有符合門檻的穩定版，就不執行 npm 或 npm 版啟動器，即使 npm 版比較新也一樣。找不到合用版本時才嘗試 npm 版。也可用 `--codex-bin` 指定執行檔。預設不安裝或升級，詳見 [CLI 參考](references/codex_cli_reference.md#安裝來源與自動更新)。
 
 ### 在對話裡直接說
 
@@ -168,7 +172,23 @@ python3 -m pip install -r requirements-schema.txt
 python3 -m unittest discover -s tests -v
 ```
 
-如已安裝 Playwright 和 Chromium，先執行前面的介面示範，再用 `node tests/review_ui.cjs "$OUT"` 測試操作。加上第二個目錄參數可重新擷取兩張截圖。已安裝 Chrome 時可設 `CHROME_CHANNEL=chrome`。
+### 開發者選用的介面測試
+
+只有要自動測試介面或重拍截圖時，才需要下面的工具。直接開啟離線報告或[試用示範](#demo)都可跳過這段。
+
+在專案根目錄使用 Node.js 20 以上版本與 npm。測試套件和[鎖定版本](tests/package-lock.json)放在 `tests/`，不必全域安裝 Playwright，也不用設定 `NODE_PATH`。
+
+```bash
+OUT="$(mktemp -d)"
+python3 -m tests.demo "$OUT"
+npm --prefix tests ci
+npm --prefix tests run install-browser -- --only-shell
+npm --prefix tests test -- "$OUT"
+```
+
+已有 Chrome 時可略過下載瀏覽器，最後一步改用 `CHROME_CHANNEL=chrome npm --prefix tests test -- "$OUT"`。要更新 README 的兩張截圖，在最後再加一個參數 `"$PWD/assets"`。
+
+[CI](.github/workflows/test.yml) 將介面測試獨立執行。固定版本的 CLI 檢查在 macOS 與 Linux 分別安裝獨立版及 npm 版，核對實際選用的版本、參數和模型清單。排程和手動執行時，另在 Linux 檢查兩種來源的最新穩定版。
 
 ## Windows 執行相容性
 
