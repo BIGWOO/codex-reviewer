@@ -60,6 +60,7 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
         ["git", *args],
         cwd=repo,
         text=True,
+        encoding="utf-8",
         capture_output=True,
         check=check,
     )

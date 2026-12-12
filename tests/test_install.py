@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -17,6 +18,9 @@ from tests.helpers import git, init_git_fixture, make_fake_codex, read_fake_log
 
 class InstallerTests(unittest.TestCase):
     def setUp(self):
+        output = redirect_stdout(io.StringIO())
+        self.messages = output.__enter__()
+        self.addCleanup(output.__exit__, None, None, None)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name).resolve() / "同事 Home"
@@ -62,11 +66,23 @@ class InstallerTests(unittest.TestCase):
 
     def test_clean_install_and_rerun_use_release_even_if_main_is_newer(self):
         install.install(self.target, dry_run=True)
+        self.assertIn(str(self.target), self.messages.getvalue())
         self.assertFalse(self.target.parent.exists())
         for _ in range(2):
             install.install(self.target)
             self.assertEqual(install.check_checkout(self.target), self.release)
             self.assertFalse((self.target / "unreleased").exists())
+
+    def test_standalone_dry_run_reports_utf8_path_without_writes(self):
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-S", str(Path(install.__file__).resolve()),
+             "--migrate", "--ensure-cli", "--dry-run"],
+            cwd=self.home, capture_output=True, encoding="utf-8",
+            env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"目標 {self.target}", result.stdout)
+        self.assertFalse(self.target.parent.exists())
 
     def test_upgrade_legacy_checkout_in_place(self):
         self.old(self.legacy)
