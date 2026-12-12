@@ -47,7 +47,7 @@ class BoundedPacketTests(unittest.TestCase):
                 reviewer = CodexReviewer(codex_bin=str(binary), cwd=str(repo), preset="ultra")
                 result = reviewer.bounded_review(packet)
             self.assertFalse(result["success"])
-            self.assertIn("forbids Ultra", result["error"])
+            self.assertIn("supports only --preset standard", result["error"])
             self.assertFalse(any("exec" in call["argv"] for call in read_fake_log(log)))
 
     def test_commit_snapshot_contains_only_requested_inclusive_ranges(self) -> None:
@@ -336,6 +336,8 @@ class BoundedCliTests(unittest.TestCase):
             "findings": [
                 {
                     "title": "[P2] Reject malformed Base64",
+                    "recommendation": "修正輸入檢查", "example": "輸入錯誤格式",
+                    "verification": "拒絕錯誤格式", "evidence": "閱讀程式碼",
                     "body": "Malformed ciphertext is accepted.",
                     "confidence_score": 0.99,
                     "priority": 2,
@@ -346,6 +348,8 @@ class BoundedCliTests(unittest.TestCase):
                 },
                 {
                     "title": "[P2] Enforce exact key sizes",
+                    "recommendation": "修正輸入檢查", "example": "輸入錯誤格式",
+                    "verification": "拒絕錯誤格式", "evidence": "閱讀程式碼",
                     "body": "HashKey and IV lengths are not exact.",
                     "confidence_score": 0.99,
                     "priority": 2,
@@ -355,12 +359,14 @@ class BoundedCliTests(unittest.TestCase):
                     },
                 },
             ],
+            "evidence_gaps": [],
             "overall_correctness": "patch is incorrect",
             "overall_explanation": "Two validation defects remain.",
             "overall_confidence_score": 0.99,
         }
         post_fix_result = {
             "findings": [],
+            "evidence_gaps": [],
             "overall_correctness": "patch is correct",
             "overall_explanation": "The bounded fix is correct.",
             "overall_confidence_score": 0.99,
@@ -385,6 +391,8 @@ class BoundedCliTests(unittest.TestCase):
                 },
             )
             binary = make_fake_codex(root)
+            for item in original_result["findings"]:
+                item["code_location"]["absolute_file_path"] = str(repo.resolve() / "aes.js")
             blocked_path = root / "blocked.json"
             blocked = run_cli(
                 "--codex-bin",

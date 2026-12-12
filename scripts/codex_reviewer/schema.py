@@ -1,4 +1,4 @@
-"""Optional, offline validation of caller-supplied JSON Schemas and results."""
+"""Offline validation of bundled and caller-supplied review formats."""
 
 from __future__ import annotations
 
@@ -131,3 +131,173 @@ def result_error(validator, payload: object):
     except Exception:
         return "Custom schema validation could not resolve the supplied rules"
     return None
+
+
+def bundled_error(payload: object, *, recheck=False, invalid=None) -> str | None:
+    if not isinstance(payload, Mapping):
+        return "Structured review final result is not a JSON object"
+    required = {
+        "findings",
+        "evidence_gaps",
+        "overall_correctness",
+        "overall_explanation",
+        "overall_confidence_score",
+    }
+    missing = sorted(required - set(payload))
+    if missing:
+        return f"Structured review final result is missing required fields: {', '.join(missing)}"
+    extras = sorted(set(payload) - required - ({"recheck_results"} if recheck else set()))
+    if extras:
+        return f"Structured review final result has unsupported fields: {', '.join(extras)}"
+    findings = payload.get("findings")
+    if not isinstance(findings, list):
+        return "Structured review findings must be an array"
+    if not isinstance(payload.get("overall_correctness"), str) or payload["overall_correctness"] not in {
+        "patch is correct",
+        "patch is incorrect",
+        "inconclusive",
+    }:
+        return "Structured review overall_correctness is invalid"
+    gaps = payload["evidence_gaps"]
+    if not isinstance(gaps, list) or not all(isinstance(g, str) and g.strip() for g in gaps):
+        return "Structured review evidence_gaps must be an array of nonempty strings"
+    if payload["overall_correctness"] == "inconclusive" and not gaps:
+        return "Inconclusive review requires a specific evidence gap"
+    if not isinstance(payload.get("overall_explanation"), str) or not payload["overall_explanation"].strip():
+        return "Structured review overall_explanation must be a string"
+    overall_confidence = payload.get("overall_confidence_score")
+    if (
+        isinstance(overall_confidence, bool)
+        or not isinstance(overall_confidence, (int, float))
+        or not 0 <= overall_confidence <= 1
+    ):
+        return "Structured review overall_confidence_score must be between 0 and 1"
+
+    for index, finding in enumerate(findings):
+        error = _finding_error(finding, index)
+        if error:
+            if invalid is None:
+                return error
+            invalid[str(index)] = error
+    return None
+
+
+def _finding_error(finding, index):
+    finding_fields = {
+        "title",
+        "body", "recommendation", "verification", "example", "evidence",
+        "confidence_score",
+        "priority",
+        "code_location",
+    }
+    label = f"Structured review finding {index}"
+    if not isinstance(finding, Mapping):
+        return f"{label} must be an object"
+    if set(finding) != finding_fields:
+        return f"{label} fields do not match the bundled schema"
+    priority = finding.get("priority")
+    if (
+        isinstance(priority, bool)
+        or not isinstance(priority, int)
+        or not 0 <= priority <= 3
+    ):
+        return f"{label} priority must be an integer from 0 to 3"
+    title = finding.get("title")
+    if (
+        not isinstance(title, str)
+        or not title[4:].strip()
+        or len(title) > 80
+        or not title.startswith(f"[P{priority}]")
+    ):
+        return f"{label} title must be <=80 characters and begin with [P{priority}]"
+    for field in ("body", "recommendation", "verification", "example", "evidence"):
+        if not isinstance(finding[field], str) or not finding[field].strip():
+            return f"{label} {field} must be a nonempty string"
+    confidence = finding.get("confidence_score")
+    if (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not 0 <= confidence <= 1
+    ):
+        return f"{label} confidence_score must be between 0 and 1"
+    location = finding.get("code_location")
+    if not isinstance(location, Mapping) or set(location) != {
+        "absolute_file_path",
+        "line_range",
+    }:
+        return f"{label} code_location is invalid"
+    file_path = location.get("absolute_file_path")
+    if (
+        not isinstance(file_path, str)
+        or not file_path or "\x00" in file_path
+        or not Path(file_path).is_absolute()
+    ):
+        return f"{label} absolute_file_path must be absolute"
+    line_range = location.get("line_range")
+    if not isinstance(line_range, Mapping) or set(line_range) != {"start", "end"}:
+        return f"{label} line_range is invalid"
+    start = line_range.get("start")
+    end = line_range.get("end")
+    if (
+        isinstance(start, bool)
+        or isinstance(end, bool)
+        or not isinstance(start, int)
+        or not isinstance(end, int)
+        or start < 1
+        or end < start
+    ):
+        return f"{label} line_range must be positive and ordered"
+    return None
+
+
+def recheck_schema(original: Path, ids):
+    schema = json.loads(original.read_text(encoding="utf-8"))
+    fields = {
+        "id": {"type": "string", "enum": ids},
+        "status": {"type": "string", "enum": ["resolved", "unresolved", "insufficient_evidence"]},
+        "reason": {"type": "string", "minLength": 1},
+        "finding": {"type": "integer", "minimum": 0,
+                    "description": "仍有問題時填 findings 中從 1 開始的序號，其他情況填 0。"},
+    }
+    schema["required"].append("recheck_results")
+    schema["properties"]["recheck_results"] = {
+        "type": "array",
+        "items": {"type": "object", "properties": fields, "required": list(fields),
+                  "additionalProperties": False},
+    }
+    return schema
+
+
+def recheck_outcomes(scope, payload, locations):
+    """Keep every original ID visible, including omissions and ambiguous replies."""
+    if not scope.get("recheck"):
+        return [], []
+    ids = scope["recheck"]["ids"]
+    replies = payload.get("recheck_results", [])
+    gaps, outcomes = [], []
+    grouped = {key: [] for key in ids}
+    if not isinstance(replies, list):
+        replies = []
+    for row in replies:
+        if (not isinstance(row, dict) or not isinstance(row.get("id"), str)
+                or row["id"] not in grouped):
+            gaps.append("複查包含無法對應的編號，請核對原始回覆。")
+            continue
+        grouped[row["id"]].append(row)
+    for key, matches in grouped.items():
+        row = matches[0] if len(matches) == 1 else {}
+        number, status, reason = row.get("finding"), row.get("status"), row.get("reason")
+        valid = (set(row) == {"id", "finding", "status", "reason"}
+                 and isinstance(reason, str) and reason.strip() and type(number) is int)
+        if valid and status == "unresolved":
+            valid = (0 < number <= len(locations) and locations[number - 1] is not None
+                     and sum(isinstance(r, dict) and r.get("finding") == number for r in replies) == 1)
+        else:
+            valid = valid and status in ("resolved", "insufficient_evidence") and number == 0
+        if not valid:
+            row = dict(id=key, status="insufficient_evidence", finding=0,
+                       reason="沒有唯一且可核對的逐項結論。")
+        if row["status"] == "insufficient_evidence":
+            gaps.append(f"{key} 需要證據，{row['reason']}")
+        outcomes.append(row)
+    return outcomes, gaps

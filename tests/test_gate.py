@@ -63,7 +63,7 @@ class BundledGateTests(unittest.TestCase):
         self.assertEqual(verdict, "correct")
         self.assertEqual(gate, "passed_with_warnings")
 
-    def test_p3_only_is_warning_even_when_overall_verdict_is_incorrect(self) -> None:
+    def test_p3_only_cannot_override_incorrect_verdict(self) -> None:
         verdict, gate = derive_bundled_gate(
             {
                 "findings": [finding(3)],
@@ -72,7 +72,7 @@ class BundledGateTests(unittest.TestCase):
         )
 
         self.assertEqual(verdict, "incorrect")
-        self.assertEqual(gate, "passed_with_warnings")
+        self.assertEqual(gate, "inconclusive")
 
     def test_incorrect_verdict_without_finding_is_inconclusive(self) -> None:
         verdict, gate = derive_bundled_gate(

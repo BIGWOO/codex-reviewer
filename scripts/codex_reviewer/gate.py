@@ -11,7 +11,11 @@ PASSING_GATE_STATUSES = frozenset({"passed", "passed_with_warnings"})
 def derive_bundled_gate(payload: Mapping[str, object]) -> Tuple[str, str]:
     """Return normalized verdict and gate for a validated bundled result."""
     correctness = payload.get("overall_correctness")
-    verdict = "correct" if correctness == "patch is correct" else "incorrect"
+    verdict = {"patch is correct": "correct", "patch is incorrect": "incorrect"}.get(
+        correctness, "inconclusive"
+    )
+    if payload.get("evidence_gaps"):
+        verdict = "inconclusive"
     findings = payload.get("findings")
     priorities = (
         [
@@ -25,12 +29,10 @@ def derive_bundled_gate(payload: Mapping[str, object]) -> Tuple[str, str]:
 
     if any(priority in {0, 1, 2} for priority in priorities):
         return verdict, "blocked"
+    if verdict != "correct":
+        return verdict, "inconclusive"
     if priorities:
         return verdict, "passed_with_warnings"
-    if verdict == "incorrect":
-        # An incorrect verdict without a finding cannot identify what should
-        # stop delivery, so it must not silently pass or block.
-        return verdict, "inconclusive"
     return verdict, "passed"
 
 

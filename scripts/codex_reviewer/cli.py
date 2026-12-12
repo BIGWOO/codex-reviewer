@@ -522,6 +522,11 @@ def run_from_args(args: argparse.Namespace) -> Dict[str, object]:
             args.review_type, "--quick cannot be combined with a non-quick --preset"
         )
     preset = "quick" if args.quick else (args.preset or DEFAULT_PRESET)
+    if args.enforce_gate and (
+        preset == "quick" or args.reasoning_effort in {"low", "medium"} or args.text
+        or args.dry_run or args.schema_file or args.review_type not in {"bounded-review", "structured-review"}
+    ):
+        return _error(args.review_type, "--enforce-gate 需要正式結構化審查。請使用 review 或 bounded，移除快速、純文字、自訂格式或試跑選項。")
     if args.review_type != "bounded-review" and (
         args.bounded_scope or args.evidence_json
     ):
@@ -683,6 +688,9 @@ def _public_result_envelope(
         "partial_progress",
         "error",
         "structured_result",
+        "locations",
+        "invalid_findings",
+        "evidence_gaps",
         "diagnostics",
         "execution_status",
         "review_verdict",

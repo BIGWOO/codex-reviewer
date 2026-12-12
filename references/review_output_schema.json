@@ -1,14 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Codex Reviewer v2 Output",
-  "description": "Structured code-review output compatible with Codex native review field names. Use with generic codex exec; Codex CLI through 0.159.3 ignores --output-schema on exec review.",
+  "title": "Codex Reviewer v3",
+  "description": "依據指定範圍和手上的證據，以繁體中文回報。",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "findings",
     "overall_correctness",
     "overall_explanation",
-    "overall_confidence_score"
+    "overall_confidence_score",
+    "evidence_gaps"
   ],
   "properties": {
     "findings": {
@@ -22,17 +23,22 @@
           "body",
           "confidence_score",
           "priority",
-          "code_location"
+          "code_location",
+          "recommendation",
+          "example",
+          "verification",
+          "evidence"
         ],
         "properties": {
           "title": {
             "type": "string",
             "maxLength": 80,
-            "description": "Imperative title prefixed with [P0], [P1], [P2], or [P3]."
+            "description": "以 [P0] 至 [P3] 標明優先度，接著用白話說明誰遇到什麼問題。"
           },
           "body": {
             "type": "string",
-            "description": "One concise Markdown paragraph explaining the defect, triggering conditions, and impact."
+            "description": "簡短說明觸發條件、預期和實際結果，以及不處理的影響。",
+            "minLength": 1
           },
           "confidence_score": {
             "type": "number",
@@ -77,6 +83,26 @@
                 }
               }
             }
+          },
+          "recommendation": {
+            "type": "string",
+            "minLength": 1,
+            "description": "建議的最小改法和改完的差別。"
+          },
+          "example": {
+            "type": "string",
+            "minLength": 1,
+            "description": "簡短假設情境。不要當作已發生的事。"
+          },
+          "verification": {
+            "type": "string",
+            "minLength": 1,
+            "description": "如何驗證修正，含預期結果。"
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "description": "這幾行如何導致問題？區分閱讀程式、模擬、實測與推論。"
           }
         }
       }
@@ -85,17 +111,27 @@
       "type": "string",
       "enum": [
         "patch is correct",
-        "patch is incorrect"
+        "patch is incorrect",
+        "inconclusive"
       ]
     },
     "overall_explanation": {
       "type": "string",
-      "description": "One to three sentences explaining the correctness verdict."
+      "description": "開頭用一兩句話告訴讀者現在該怎麼做、為什麼。只寫本次能確認的事。",
+      "minLength": 1
     },
     "overall_confidence_score": {
       "type": "number",
       "minimum": 0,
       "maximum": 1
+    },
+    "evidence_gaps": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "會影響結論的關鍵證據缺口與下一步。沒有就填空陣列。"
     }
   }
 }

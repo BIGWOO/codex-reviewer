@@ -19,7 +19,7 @@ class StructuredReviewSchemaTests(unittest.TestCase):
         self.assertEqual(
             set(properties),
             {
-                "findings",
+                "findings", "evidence_gaps",
                 "overall_correctness",
                 "overall_explanation",
                 "overall_confidence_score",

@@ -109,31 +109,36 @@ def parse_jsonl_line(line: str) -> Optional[Dict[str, object]]:
 
 
 def extract_final(events: Sequence[Mapping[str, object]]) -> Optional[str]:
-    completion_index = next(
-        (
-            index
-            for index in range(len(events) - 1, -1, -1)
-            if events[index].get("type") == "turn.completed"
-        ),
-        None,
-    )
-    if completion_index is None:
-        return None
-    for event in reversed(events[: completion_index + 1]):
-        if event.get("type") == "item.completed":
-            item = event.get("item")
-            if isinstance(item, Mapping) and item.get("type") == "agent_message":
-                text = item.get("text")
-                if isinstance(text, str):
-                    return text
-                nested = _nested_message_text(item)
-                if nested:
-                    return nested
-        if event.get("type") == "agent_message":
-            nested = _nested_message_text(event)
-            if nested:
-                return nested
-    return None
+    # Never promote progress or borrow a final answer from another turn.
+    completed = False
+    candidate = None
+    seen_unphased = False
+    phased = False
+    for event in reversed(events):
+        kind = event.get("type")
+        if kind in {"turn.failed", "turn.started", "thread.started"}:
+            break
+        if kind == "turn.completed":
+            if completed:
+                break
+            completed = True
+            continue
+        if not completed or kind not in {"item.completed", "agent_message"}:
+            continue
+        item = event if kind == "agent_message" else event.get("item")
+        if not isinstance(item, Mapping) or item.get("type") != "agent_message":
+            continue
+        phase = item.get("phase")
+        text = item.get("text") or _nested_message_text(item)
+        text = text if isinstance(text, str) and text.strip() else None
+        if phase == "final_answer":
+            return text
+        if phase is not None:
+            phased = True
+        elif not seen_unphased:
+            seen_unphased = True
+            candidate = text
+    return candidate if not phased else None
 
 
 def extract_last_agent_message(
@@ -662,7 +667,7 @@ class CodexProcessRunner:
                 not final
                 and policy_violation is None
                 and self.last_message_output
-                and (not self.json_output or turn_completed)
+                and not self.json_output
             ):
                 final = self._read_last_message(
                     Path(self.last_message_output).expanduser()

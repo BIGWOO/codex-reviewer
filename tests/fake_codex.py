@@ -210,7 +210,7 @@ def main() -> int:
     exit_code = int(os.environ.get("FAKE_CODEX_EXIT", "0"))
     final_message = os.environ.get(
         "FAKE_CODEX_FINAL",
-        '{"findings":[],"overall_correctness":"patch is correct",'
+        '{"findings":[],"evidence_gaps":[],"overall_correctness":"patch is correct",'
         '"overall_explanation":"seeded bug found","overall_confidence_score":0.99}',
     )
     if "--output-last-message" in args and not os.environ.get(

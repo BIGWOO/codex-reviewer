@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .bounded import BoundedPacket
+from .bounded import BoundedPacket, checked_packet
 from .catalog import (
     DEFAULT_MODEL,
     DEFAULT_PRESET,
@@ -23,11 +25,12 @@ from .catalog import (
     format_version,
     resolve_model_selection,
 )
+from .compat import restrict_file_permissions
 from .commands import BOUNDED_DISABLED_FEATURES, CommandBuilder, CommandSpec
 from .diagnostics import DEFAULT_DIAGNOSTIC_TIMEOUT, cli_health_checks
-from .gate import derive_bundled_gate
+from .gate import PASSING_GATE_STATUSES, derive_bundled_gate
 from .result import ReviewResult, error_result
-from .runner import CodexProcessRunner
+from .runner import CodexProcessRunner, review_directory
 from .scope import (
     DiffMetrics,
     GitInspector,
@@ -38,10 +41,13 @@ from .scope import (
     developer_git_environment,
     large_diff_error,
     load_scope_manifest,
+    protect_sources,
 )
 from .updates import prepare_codex_binary
-from .schema import SchemaValidationError, load_validator, result_error
-from .prompts import DEFAULT_REVIEW_CRITERIA
+from .schema import (SchemaValidationError, bundled_error, load_validator, result_error,
+                     recheck_schema, recheck_outcomes)
+from .prompts import DEFAULT_REVIEW_CRITERIA, READABLE_REVIEW
+from .locations import validate_locations
 
 
 DEFAULT_REASONING_EFFORT = PRESET_EFFORTS[DEFAULT_PRESET]
@@ -61,6 +67,16 @@ BUNDLED_SCHEMA = (
 )
 
 
+def _private_output(path, flags):
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        restrict_file_permissions(descriptor)
+        return descriptor
+    except OSError:
+        os.close(descriptor)
+        raise
+
+
 def _version_failure(binary: CodexBinary) -> str:
     path = binary.path or "<not found>"
     actual = binary.version_text or binary.error or "unknown"
@@ -78,107 +94,8 @@ def load_catalog(binary: CodexBinary) -> Tuple[ModelCatalog, List[str]]:
     return catalog, list(catalog.warnings)
 
 
-def _structured_error(payload: object) -> Optional[str]:
-    if not isinstance(payload, Mapping):
-        return "Structured review final result is not a JSON object"
-    required = {
-        "findings",
-        "overall_correctness",
-        "overall_explanation",
-        "overall_confidence_score",
-    }
-    missing = sorted(required - set(payload))
-    if missing:
-        return f"Structured review final result is missing required fields: {', '.join(missing)}"
-    extras = sorted(set(payload) - required)
-    if extras:
-        return f"Structured review final result has unsupported fields: {', '.join(extras)}"
-    findings = payload.get("findings")
-    if not isinstance(findings, list):
-        return "Structured review findings must be an array"
-    if payload.get("overall_correctness") not in {
-        "patch is correct",
-        "patch is incorrect",
-    }:
-        return "Structured review overall_correctness is invalid"
-    if not isinstance(payload.get("overall_explanation"), str):
-        return "Structured review overall_explanation must be a string"
-    overall_confidence = payload.get("overall_confidence_score")
-    if (
-        isinstance(overall_confidence, bool)
-        or not isinstance(overall_confidence, (int, float))
-        or not 0 <= overall_confidence <= 1
-    ):
-        return "Structured review overall_confidence_score must be between 0 and 1"
-
-    finding_fields = {
-        "title",
-        "body",
-        "confidence_score",
-        "priority",
-        "code_location",
-    }
-    for index, finding in enumerate(findings):
-        label = f"Structured review finding {index}"
-        if not isinstance(finding, Mapping):
-            return f"{label} must be an object"
-        if set(finding) != finding_fields:
-            return f"{label} fields do not match the bundled schema"
-        priority = finding.get("priority")
-        if (
-            isinstance(priority, bool)
-            or not isinstance(priority, int)
-            or not 0 <= priority <= 3
-        ):
-            return f"{label} priority must be an integer from 0 to 3"
-        title = finding.get("title")
-        if (
-            not isinstance(title, str)
-            or len(title) > 80
-            or not title.startswith(f"[P{priority}]")
-        ):
-            return f"{label} title must be <=80 characters and begin with [P{priority}]"
-        if not isinstance(finding.get("body"), str):
-            return f"{label} body must be a string"
-        confidence = finding.get("confidence_score")
-        if (
-            isinstance(confidence, bool)
-            or not isinstance(confidence, (int, float))
-            or not 0 <= confidence <= 1
-        ):
-            return f"{label} confidence_score must be between 0 and 1"
-        location = finding.get("code_location")
-        if not isinstance(location, Mapping) or set(location) != {
-            "absolute_file_path",
-            "line_range",
-        }:
-            return f"{label} code_location is invalid"
-        file_path = location.get("absolute_file_path")
-        if (
-            not isinstance(file_path, str)
-            or not file_path
-            or not Path(file_path).is_absolute()
-        ):
-            return f"{label} absolute_file_path must be absolute"
-        line_range = location.get("line_range")
-        if not isinstance(line_range, Mapping) or set(line_range) != {"start", "end"}:
-            return f"{label} line_range is invalid"
-        start = line_range.get("start")
-        end = line_range.get("end")
-        if (
-            isinstance(start, bool)
-            or isinstance(end, bool)
-            or not isinstance(start, int)
-            or not isinstance(end, int)
-            or start < 1
-            or end < start
-        ):
-            return f"{label} line_range must be positive and ordered"
-    return None
-
-
 class CodexReviewer:
-    """Compatibility facade over the v2 command, catalog, scope, and output modules."""
+    """Compatibility facade over the v3 command, catalog, scope, and output modules."""
 
     def __init__(
         self,
@@ -188,8 +105,8 @@ class CodexReviewer:
         cwd: Optional[str] = None,
         add_dirs: Optional[Sequence[str]] = None,
         schema_file: Optional[str] = None,
-        timeout: int = DEFAULT_TIMEOUT,
-        idle_timeout: int = DEFAULT_IDLE_TIMEOUT,
+        timeout: Optional[int] = None,
+        idle_timeout: Optional[int] = None,
         skip_git_repo_check: bool = False,
         reasoning_effort: Optional[str] = None,
         output_file: Optional[str] = None,
@@ -209,6 +126,7 @@ class CodexReviewer:
         max_tool_calls: Optional[int] = None,
         max_jsonl_bytes: Optional[int] = None,
         *,
+        extra_outputs: Sequence[str] = (),
         codex_bin: Optional[str] = None,
         preset: str = DEFAULT_PRESET,
         instructions: Optional[str] = None,
@@ -231,10 +149,13 @@ class CodexReviewer:
         self.schema_file = (
             str(Path(schema_file).expanduser().resolve()) if schema_file else None
         )
-        self.timeout = timeout
-        self.idle_timeout = idle_timeout
+        self._timeout_override = timeout
+        self._idle_override = idle_timeout
+        self.timeout = DEFAULT_TIMEOUT if timeout is None else timeout
+        self.idle_timeout = DEFAULT_IDLE_TIMEOUT if idle_timeout is None else idle_timeout
         self.skip_git_repo_check = skip_git_repo_check
         self.output_file = output_file
+        self.extra_outputs = extra_outputs
         self.last_message_output = last_message_output
         self.ephemeral = ephemeral
         self.ignore_user_config = ignore_user_config
@@ -626,6 +547,7 @@ class CodexReviewer:
         output_file: Optional[str] = None,
         structured: bool = False,
         validate_bundled_shape: bool = False,
+        packet: Optional[BoundedPacket] = None,
         sensitive_values: Sequence[str] = (),
     ) -> Dict[str, object]:
         assert self.selection is not None
@@ -661,6 +583,12 @@ class CodexReviewer:
                 ).to_dict()
             )
 
+        try:
+            protect_sources(scope_payload, (
+                output_file or self.output_file, self.last_message_output, *self.extra_outputs,
+            ))
+        except (ValueError, OSError, RuntimeError) as exc:
+            return dict(self._failure(mode, str(exc)), output_conflict=True)
         runner = CodexProcessRunner(
             self.binary,
             timeout=self.timeout,
@@ -707,16 +635,11 @@ class CodexReviewer:
                     result["gate_status"] = "inconclusive"
                 return result
             if validate_bundled_shape:
-                validation_error = _structured_error(structured_result)
-                if validation_error:
-                    result["success"] = False
-                    result["error"] = validation_error
-                    result["review_verdict"] = "inconclusive"
-                    result["gate_status"] = "inconclusive"
-                else:
-                    verdict, gate = derive_bundled_gate(structured_result)
-                    result["review_verdict"] = verdict
-                    result["gate_status"] = gate
+                try:
+                    self._evaluate_review(result, structured_result, scope_payload, packet)
+                except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                    result.update(success=False, error=str(exc), review_verdict="inconclusive",
+                                  gate_status="inconclusive")
             elif validator is not None:
                 validation_error = result_error(validator, structured_result)
                 if validation_error:
@@ -726,6 +649,45 @@ class CodexReviewer:
                     result["gate_status"] = "inconclusive"
             result["structured_result"] = structured_result
         return result
+
+    def _evaluate_review(self, result, payload, scope, packet):
+        errors = {}
+        error = bundled_error(payload, recheck=bool(scope.get("recheck")), invalid=errors)
+        if error:
+            raise ValueError(error)
+        locations = validate_locations(scope, payload["findings"], packet, errors=errors)
+        if scope.get("workspace_digest"):
+            inspector = GitInspector(scope["repository"])
+            if packet:
+                paths = scope["files"]
+            else:
+                paths = inspector.metrics(ReviewScope("uncommitted")).paths
+                if paths != scope["metrics"]["paths"]:
+                    raise ValueError("審查期間變更清單已改變，請核對新差異")
+            if inspector.workspace_digest(paths) != scope["workspace_digest"]:
+                raise ValueError("受審內容在審查期間有變動，請先核對新差異")
+
+        gaps = list(payload["evidence_gaps"])
+        if packet:
+            gaps.extend(packet.evidence_gaps)
+        elif scope.get("metrics", {}).get("changed_files") == 0:
+            gaps.append("指定範圍沒有可審查的差異，請核對比較基準。")
+        _, missing = recheck_outcomes(scope, payload, locations)
+        gaps.extend(missing)
+        result["locations"] = locations
+        if errors:
+            result["invalid_findings"] = errors
+            for index in errors:
+                gaps.append(f"原始回覆第 {int(index) + 1} 項的格式或位置無法核實，已排除，請查閱原始結果。")
+        result["evidence_gaps"] = list(dict.fromkeys(gaps))
+        if errors:
+            raise ValueError("Invalid finding location or format: " + next(iter(errors.values())))
+        verdict, gate = derive_bundled_gate(dict(payload, evidence_gaps=gaps))
+        if (self.preset == "quick" or not self.json_output
+                or self.selection.effort in {"low", "medium"}
+                or (scope.get("recheck") and gate in PASSING_GATE_STATUSES)):
+            gate = "not_evaluated"
+        result.update(review_verdict=verdict, gate_status=gate)
 
     def _failure(
         self, mode: str, message: str, scope: Optional[ReviewScope] = None
@@ -853,46 +815,135 @@ class CodexReviewer:
         prompt += f"\n\nDefault review criteria:\n{DEFAULT_REVIEW_CRITERIA}"
         if scope.kind == "base":
             prompt += f"\nUse the exact diff {scope.value}...{scope_payload['resolved_head']}."
+        if uses_bundled_schema:
+            prompt += f"\n{READABLE_REVIEW}"
         if extra:
             prompt += f"\n\nAdditional review instructions:\n{extra}"
-        spec = self._builder(schema_file=schema).generic(prompt)
-        return self._execute(
-            spec,
-            mode="structured",
-            scope_payload=scope_payload,
-            warnings=warnings,
-            structured=True,
-            validate_bundled_shape=uses_bundled_schema,
-            sensitive_values=(extra,),
-        )
+
+        def run(reviewer):
+            return reviewer._execute(
+                reviewer._builder(schema_file=schema).generic(prompt),
+                mode="structured",
+                scope_payload=scope_payload,
+                warnings=warnings,
+                structured=True,
+                validate_bundled_shape=uses_bundled_schema,
+                sensitive_values=(extra,),
+            )
+
+        if scope.kind != "uncommitted" or not uses_bundled_schema or self.dry_run:
+            return run(self)
+        try:
+            return self._defer_new_outputs(Path(scope_payload["repository"]), run)
+        except OSError as exc:
+            return self._failure("structured", str(exc), scope)
+
+    def _defer_new_outputs(self, root, run):
+        """Publish new in-tree logs after checking the entire workspace."""
+        pending = {}
+        for attribute in ("output_file", "last_message_output"):
+            value = getattr(self, attribute)
+            if value:
+                path = Path(value).expanduser()
+                if not path.exists() and path.parent.resolve().is_relative_to(root):
+                    pending[attribute] = path
+        if not pending:
+            return run(self)
+
+        reviewer = copy.copy(self)
+        reviewer.extra_outputs = (*self.extra_outputs, *pending.values())
+        with tempfile.TemporaryDirectory(prefix="codex-review-output-", dir=review_directory(root)) as directory:
+            for attribute in pending:
+                setattr(reviewer, attribute, str(Path(directory) / attribute))
+            result = run(reviewer)
+            for attribute, destination in pending.items():
+                source = Path(directory) / attribute
+                if not source.exists():
+                    continue
+                try:
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    # A concurrent creator owns the destination even on review failure.
+                    with source.open("rb") as src, open(destination, "xb", opener=_private_output) as dst:
+                        shutil.copyfileobj(src, dst)
+                except OSError as exc:
+                    result.update(success=False, gate_status="inconclusive", review_verdict="inconclusive",
+                                  error=f"無法安全寫入 {destination}，{exc}")
+                    result.pop("invalid_findings", None)
+                    break
+            return result
 
     def bounded_review(self, packet: BoundedPacket) -> Dict[str, object]:
-        """Review a caller-built packet without asking the child to inspect Git."""
+        """Apply the same bounded policy to CLI and Python without leaking state."""
+        reviewer = copy.copy(self)
+        reviewer._base_warnings = list(self._base_warnings)
+        reviewer.timeout = DEFAULT_BOUNDED_TIMEOUT if self._timeout_override is None else self._timeout_override
+        reviewer.idle_timeout = DEFAULT_BOUNDED_IDLE_TIMEOUT if self._idle_override is None else self._idle_override
+        reviewer.max_tool_calls = 0
+        reviewer.ignore_user_config = True
+        if self.max_tool_calls not in (None, 0):
+            return reviewer._failure("bounded", "bounded-review enforces --max-tool-calls 0")
+        if self.max_jsonl_bytes is None:
+            reviewer.max_jsonl_bytes = 262144
+        elif self.max_jsonl_bytes > 262144:
+            return reviewer._failure("bounded", "bounded-review limits --max-jsonl-bytes to 262144")
+        if self.preset not in {"standard", "deep"}:
+            return reviewer._failure("bounded", "bounded-review supports only --preset standard or explicit --preset deep")
+        conflicts = {
+            "--model": self.explicit_model, "--reasoning-effort": self.explicit_effort,
+            "--instructions": self.instructions, "--profile": self.profile,
+            "--schema": self.schema_file, "--search": self.search, "--image": self.images,
+            "--add-dir": self.add_dirs, "--scope-manifest": self.scope_manifest,
+            "--review-range": self.review_range, "--full-context": not self.minimal_context,
+            "--ignore-rules": self.ignore_rules, "--fast": self.fast, "--text": not self.json_output,
+            "--skip-git-repo-check": self.skip_git_repo_check, "--persist-session": not self.ephemeral,
+            "--long-context": self.long_context, "--context-window": self.context_window is not None,
+            "--auto-compact-token-limit": self.auto_compact_token_limit is not None,
+        }
+        rejected = [name for name, value in conflicts.items() if value]
+        if rejected:
+            return reviewer._failure("bounded", "bounded-review cannot be combined with: " + ", ".join(rejected))
+        try:
+            packet = checked_packet(packet)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            return reviewer._failure("bounded", f"無效的限定審查資料，{exc}")
+        if not self.allow_large_diff and (
+            packet.metrics["files"] > self.max_changed_files or packet.metrics["lines"] > self.max_diff_lines
+        ):
+            return reviewer._failure("bounded", "Bounded packet exceeds the large-review threshold: "
+                                     f"{packet.metrics['files']} files and {packet.metrics['lines']} lines")
+        if packet.scope.get("recheck"):
+            try:
+                scratch = review_directory(Path(packet.repository))
+                with tempfile.TemporaryDirectory(prefix="codex-recheck-", dir=scratch) as directory:
+                    path = Path(directory) / "recheck.json"
+                    schema = recheck_schema(BUNDLED_SCHEMA, packet.scope["recheck"]["ids"])
+                    path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+                    return reviewer._run_bounded(packet, str(path))
+            except OSError as exc:
+                return reviewer._failure("bounded", str(exc))
+        return reviewer._run_bounded(packet, str(BUNDLED_SCHEMA))
+
+    def _run_bounded(self, packet: BoundedPacket, schema: str) -> Dict[str, object]:
         def attach_packet_metadata(result: Dict[str, object]) -> Dict[str, object]:
-            result["scope"] = dict(packet.scope)
+            result["scope"] = dict(packet.scope, repository=packet.repository)
             result["scope_fingerprint"] = packet.scope_fingerprint
             result["packet_sha256"] = packet.packet_sha256
             result["prompt_sha256"] = packet.prompt_sha256
             return result
 
-        if self.cwd and str(Path(self.cwd).resolve()) != packet.repository:
+        if self.cwd and self._inspector().root() != packet.repository:
             return attach_packet_metadata(
                 self._failure(
                     "bounded", "Bounded packet repository does not match --cd"
                 )
             )
         self.cwd = packet.repository
-        schema = str(BUNDLED_SCHEMA)
         original_schema = self.schema_file
         self.schema_file = schema
         preparation_error = self._prepare(native=False, failure_mode="bounded")
         self.schema_file = original_schema
         if preparation_error:
             return attach_packet_metadata(preparation_error)
-        if self.selection is not None and self.selection.effort == "ultra":
-            return attach_packet_metadata(
-                self._failure("bounded", "Bounded review forbids Ultra delegation; use standard or deep")
-            )
         control_error = self._bounded_control_error()
         if control_error:
             return attach_packet_metadata(self._failure("bounded", control_error))
@@ -908,7 +959,8 @@ class CodexReviewer:
         result = self._execute(
             spec,
             mode="bounded",
-            scope_payload=packet.scope,
+            scope_payload=dict(packet.scope, repository=packet.repository),
+            packet=packet,
             warnings=warnings,
             structured=True,
             validate_bundled_shape=True,

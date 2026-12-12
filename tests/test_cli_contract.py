@@ -177,6 +177,8 @@ class CliContractTests(unittest.TestCase):
             "findings": [
                 {
                     "title": "[P2] Reject unsafe input",
+                    "recommendation": "修正輸入檢查", "example": "輸入錯誤格式",
+                    "verification": "拒絕錯誤格式", "evidence": "閱讀程式碼",
                     "body": "The input is accepted without validation.",
                     "confidence_score": 0.99,
                     "priority": 2,
@@ -186,12 +188,14 @@ class CliContractTests(unittest.TestCase):
                     },
                 }
             ],
+            "evidence_gaps": [],
             "overall_correctness": "patch is incorrect",
             "overall_explanation": "A correctness defect remains.",
             "overall_confidence_score": 0.99,
         }
         passed_result = {
             "findings": [],
+            "evidence_gaps": [],
             "overall_correctness": "patch is correct",
             "overall_explanation": "No defects found.",
             "overall_confidence_score": 0.99,
@@ -203,6 +207,7 @@ class CliContractTests(unittest.TestCase):
                 "def total(values):\n    return 0\n", encoding="utf-8"
             )
             binary = make_fake_codex(root)
+            blocked_result["findings"][0]["code_location"]["absolute_file_path"] = str(repo.resolve() / "app.py")
             blocked_path = root / "blocked.json"
             blocked = run_cli(
                 "--codex-bin",
@@ -264,7 +269,7 @@ class CliContractTests(unittest.TestCase):
             )
 
         self.assertEqual(result.returncode, 1)
-        self.assertIn("findings", result.stdout)
+        self.assertIn("--enforce-gate", result.stderr)
 
     def test_result_envelope_events_are_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -778,6 +783,8 @@ class CliContractTests(unittest.TestCase):
             "findings": [
                 {
                     "title": "missing priority prefix",
+                    "recommendation": "修正輸入檢查", "example": "輸入錯誤格式",
+                    "verification": "拒絕錯誤格式", "evidence": "閱讀程式碼",
                     "body": "bad",
                     "confidence_score": 2,
                     "priority": 2,
@@ -787,6 +794,7 @@ class CliContractTests(unittest.TestCase):
                     },
                 }
             ],
+            "evidence_gaps": [],
             "overall_correctness": "patch is incorrect",
             "overall_explanation": "bad",
             "overall_confidence_score": 0.9,
