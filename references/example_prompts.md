@@ -1,4 +1,4 @@
-# Codex Reviewer v2 Prompt Templates
+# Codex Reviewer v3 審查提示範例
 
 這些 templates 只用於 generic `codex exec` / helper 的 `custom`、`focused`、`diff` 等模式。Native `exec review --base|--commit|--uncommitted` 不能再帶 custom prompt，且已有內建 rubric。
 
@@ -180,5 +180,5 @@ Keep repository behavior as the primary evidence for code findings. Do not expan
 Return only JSON matching the supplied schema. Do not wrap it in Markdown fences or add prose outside the JSON.
 Use absolute_file_path and a minimal inclusive line_range that overlaps the reviewed diff.
 Use priority 0 for P0, 1 for P1, 2 for P2, and 3 for P3.
-Set overall_correctness to "patch is incorrect" when at least one blocking behavioral defect remains; otherwise use "patch is correct".
+以繁體中文說明具體影響、建議、假設情境、證據及驗證方式。整體判斷缺少關鍵證據時填 inconclusive，並列出 evidence_gaps。結論確實正確且沒有關鍵缺口才填 patch is correct。
 ```

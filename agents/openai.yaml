@@ -1,7 +1,7 @@
 interface:
   display_name: "Codex Reviewer"
-  short_description: "使用 Codex CLI 進行獨立唯讀程式碼審查與第二意見"
-  default_prompt: "Use $codex-reviewer to independently review the current high-risk changes and return only evidence-backed, actionable findings."
+  short_description: "讓 Astra 獨立審查程式碼，用白話說明影響、證據與修法，逐項選擇要處理的問題"
+  default_prompt: "請用 $codex-reviewer 獨立審查目前的變更，先告訴我哪一項最值得修、誰會受影響，附上可逐項查看的證據。先不要修改。"
 
 policy:
   allow_implicit_invocation: true

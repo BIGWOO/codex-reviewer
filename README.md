@@ -1,324 +1,177 @@
-# Codex Reviewer Skill
+# Codex Reviewer
 
-透過 OpenAI Codex CLI 啟動獨立、唯讀的 second-opinion reviewer。支援 Git branch/commit/uncommitted review、可驗證 bounded packet、自訂 criteria、structured findings、模型 preset 與可稽核的 JSONL 執行結果。
+**讓你看懂哪裡會出錯，再決定要修哪幾項。**
 
-## Minimum Requirements
+「付款回呼缺少冪等性」到底有多嚴重？換成「會員只消費一次，卻可能領到兩次回饋金」，你就知道為什麼值得先修。展開看例子，還能看見一筆 50 元的回饋怎麼變成 100 元。
 
-- Python 3.10+
-- Git
-- Stable Codex CLI `0.159.3` 以上；缺少或過舊時，預設需要連線至官方 installer 或 npm registry 升級
-- 已完成 Codex CLI 登入，且帳號可使用至少一個支援模型
+Codex Reviewer 透過獨立、唯讀的 Codex CLI，固定用 `gpt-6.3-astra` 審查變更。先給建議，再按檔案列出問題。每項都有具體情境、影響、修法和驗證方式。想追根究柢，再打開證據看對應版本與程式碼。
 
-每次審查或 `doctor` 都先確認 stable CLI 至少為 `0.159.3`。缺少或過舊時，預設依原安裝來源升級，缺少 CLI 則安裝 standalone；升級後重新讀取版本，未達門檻就停止。符合門檻即可繼續；定期查詢新版另外由更新旗標或環境設定啟用。
+[開始使用](#quick-start) · [先試介面](#demo) · [限定範圍](#bounded-review-contract) · [正式審查](#gate) · [詳細用法](references/operation-details.md)
 
-升級只處理 Codex CLI，不會修改被審查 repo，也不會覆寫 `$CODEX_HOME` config。
+![亮色審查清單。展開第一項，查看重複入帳的情境、原因、原始碼與驗證方式](assets/review-findings.png)
 
-## Install
+*兩張圖都由新版離線報告實際截取。購物回饋是示範資料，使用預先撰寫的審查結果。*
 
-`~/.agents/skills` 是建議的單一來源：
+## 只修你選的問題
 
-```bash
-git clone https://github.com/BIGWOO/codex-reviewer.git \
-  ~/.agents/skills/codex-reviewer
-```
+如果這次想先處理重複入帳和畫面顯示，勾選第 1、3 項。預覽會列出預期改變和驗證方式，第 2 項留在清單裡。想再想想，按「返回清單」就好。勾選和預覽都不會改動程式。
 
-驗證 skill 與 runtime：
+![深色審查清單。只勾選第 1、3 項，交辦草稿逐項列出改動和驗證方式](assets/review-handoff.png)
 
-```bash
-SKILL_DIR="$HOME/.agents/skills/codex-reviewer"
-python3 "$SKILL_DIR/scripts/codex_review.py" doctor \
-  --result-json /tmp/codex-review-doctor.json
-```
+在支援互動清單和後續訊息的 App，可以請主代理開啟原始檔，或在看過草稿後交辦修正。離線 HTML 可直接展開、選取和預覽。純文字對話也能回覆「只修第 1、3 項」。三種呈現共用同一套編號。
 
-## Binary Diagnostic
+**修正前會核對版本。** 檔案已變動時，工具會停下來提醒主代理先看差異。修正後可以只複查選中項目，保留第一次審查的結論。交辦修正不包含提交、推送或部署。
 
-### 自動選擇與更新
+**一項位置寫錯，其他問題照樣看得到。** 例如 15 項發現中有一筆路徑錯誤，清單會保留其餘 14 項和原編號，指出哪筆需補證據。錯誤項目不能交辦，整份審查也不能放行。複查第 1、3 項時，即使只剩第 3 項，畫面仍會寫第 3 項。
 
-預設自動修復缺少或低於 `0.159.3` 的 CLI。符合門檻後，可用 `--update-check` 或 `CODEX_REVIEWER_AUTO_UPDATE=1` 啟用定期更新；`CODEX_REVIEWER_AUTO_UPDATE=0` 只停用定期更新，不阻止必要升級。`--no-update-check` 完全停用安裝／更新，`--dry-run` 也不更新；兩者仍要求已安裝版本符合門檻。
+**過關也有彩蛋。** 比方說，這次修好了重複入帳，報告可能多一句「同一筆通知來兩次，會員的 50 元回饋還是 50 元。這杯珍奶，算我精神上請的 🧋」
 
-明確 binary pin 由 caller 自行管理，版本不足就停止；npm 優先且保留來源，否則選 standalone。成功快取 24 小時，但不能阻止低於最低版本的必要升級；失敗退避 15 分鐘。只有已達門檻的 CLI 可在定期更新失敗時帶警告繼續。
+只有正式審查零發現，或選中的問題全部修好、沒有新發現，且證據齊全時才會出現。Reviewer 會從這次改動挑一個具體好處，隨機配一句鼓勵。同一份報告在對話、Markdown 和離線 HTML 都保留同一句，不用多呼叫一次模型，也不影響審查判定。
 
-機器上可能同時存在 npm、Homebrew、App 內嵌或舊版 binary。可用以下命令確認：
+<a id="demo"></a>
+## 不用登入，先試介面
+
+在本專案目錄，用 Python 3.10 以上版本與 Git 執行。示範會在臨時目錄建立測試專案，用模擬回覆走完整的報告產生流程。這一步不呼叫模型。
 
 ```bash
-type -a codex
-command -v codex
-codex --version
-codex exec review --help
+OUT="$(mktemp -d)"
+python3 -m tests.demo "$OUT"
+printf '%s\n' "$OUT/demo.html"
 ```
 
-指定 binary：
+用瀏覽器開啟印出的檔案，試著展開「舉個例子」、看證據，或勾選兩項預覽草稿。
+
+<a id="install"></a>
+<a id="quick-start"></a>
+## 開始使用
+
+需要 Python 3.10 以上版本、Git、已登入的穩定版 Codex CLI `0.177.3` 以上，以及能使用 Astra 的帳號。內建審查與報告只用 Python 標準函式庫。
 
 ```bash
-python3 "$SKILL_DIR/scripts/codex_review.py" doctor \
-  --no-update-check \
-  --codex-bin /absolute/path/to/codex \
-  --result-json /tmp/codex-review-doctor.json
+git clone https://github.com/BIGWOO/codex-reviewer.git "$HOME/.agents/skills/codex-reviewer"
+REVIEW="$HOME/.agents/skills/codex-reviewer/scripts/codex_review.py"
+python3 "$REVIEW" doctor
 ```
 
-也可設定：
+已經安裝過就直接從 `REVIEW=...` 開始。診斷會列出選定的 CLI、模型清單、登入設定和 Git 狀態。實際能否使用模型，要以一次完成的審查為準。多個版本並存時選最新穩定版，也可用 `--codex-bin` 指定。預設不安裝或升級。更新選項見 [CLI 參考](references/codex_cli_reference.md#安裝來源與自動更新)。
+
+### 在對話裡直接說
+
+> 用 $codex-reviewer 看這次相對 main 的變更。先告訴我哪個問題會影響會員，再列出證據。先不要改程式。
+
+> 第 1 項在什麼情況才會發生？拿一筆訂單舉例，順便打開對應程式碼。
+
+> 只修第 1、3 項。照剛才的例子驗證，告訴我修完有什麼不同。
+
+### 在終端機保留可重看的結果
+
+切到要審查的 Git 專案。以下命令審查已暫存、未暫存和未追蹤的檔案。審查結果存在專案外，避免下一輪把報告本身送審。
 
 ```bash
-export CODEX_REVIEWER_CODEX_BIN=/absolute/path/to/codex
+REVIEW="$HOME/.agents/skills/codex-reviewer/scripts/codex_review.py"
+OUT="$(mktemp -d)"
+python3 "$REVIEW" review --markdown \
+  --result-json "$OUT/result.json" --report-html "$OUT/review.html"
 ```
 
-`doctor` 不呼叫模型；預設先確保最低 CLI 版本，再快速檢查設定能否載入、已儲存登入狀態、model catalog、schema、Git 與 read-only Git 能力。登入狀態不保證遠端服務或模型權限可用。遇到 config 問題時再加 `--strict-config`。`--dry-run` 不更新，但診斷仍可能查詢模型清單，不代表完全離線。
-
-完整的網路、代理、防護軟體、桌面與更新診斷另用：
-
-```bash
-python3 "$SKILL_DIR/scripts/codex_review.py" doctor \
-  --full-diagnostics --diagnostic-timeout 90 \
-  --result-json /tmp/codex-review-full-doctor.json
-```
-
-`--diagnostic-timeout` 預設 90 秒，只限制完整診斷；快速登入／設定探測各限 10 秒。完整診斷逾時記為 `full_diagnostics: incomplete`，不覆蓋快速 `auth_config` 結果，也不算診斷成功。完整報告中的 warning 保留為 warning，fail 仍失敗；未啟用完整診斷時明確記為 skip。
-
-更新控制：
-
-```bash
-# 本次不安裝／更新；版本不足時失敗
-python3 "$SKILL_DIR/scripts/codex_review.py" --no-update-check doctor
-
-# 明確啟用本次安裝／更新，忽略 24 小時快取
-python3 "$SKILL_DIR/scripts/codex_review.py" --force-update-check doctor
-
-# 可選：審查與 doctor 在符合門檻後仍定期查詢新版
-export CODEX_REVIEWER_AUTO_UPDATE=1
-```
-
-可用 `CODEX_REVIEWER_UPDATE_TTL_SECONDS` 調整快取秒數，或用 `CODEX_REVIEWER_UPDATE_CACHE` 指定 cache file。
-
-## Quick Start
-
-直接呼叫 skill 即會套用[預設審查重點](SKILL.md#預設審查重點)，不必再貼通用提示詞：副作用、相容性、邊界、效能及安全優先，命名／測試／維護問題須有具體影響，按嚴重程度排序並限制在本次範圍。主代理核實後依既有授權採最小修復。
-
-Skill 一般選 bounded 或 structured 模式；這些及其他 generic 模式會自動將重點傳入模型。明確選用以下 native 模式時，仍使用 Codex 內建規則，無法追加同一份自訂提示。
-
-標準 branch review，使用 native Codex rubric：
-
-```bash
-python3 "$SKILL_DIR/scripts/codex_review.py" native-review \
-  --cd /path/to/repo \
-  --base main \
-  --preset standard
-```
-
-Structured deep review，使用 v2 schema：
-
-```bash
-python3 "$SKILL_DIR/scripts/codex_review.py" structured-review \
-  --cd /path/to/repo \
-  --base main \
-  --preset deep \
-  --result-json /tmp/codex-review-result.json
-```
-
-窄 tracer 建議先用 bounded standard。主 agent 先執行 tests，再把結果放進 evidence JSON：
-
-```bash
-python3 "$SKILL_DIR/scripts/codex_review.py" bounded-review \
-  --cd /path/to/repo \
-  --bounded-scope /tmp/review-scope.json \
-  --evidence-json /tmp/review-evidence.json \
-  --preset standard \
-  --enforce-gate \
-  --result-json /tmp/codex-bounded-result.json
-```
-
-先檢查實際 command、不呼叫模型：
-
-```bash
-python3 "$SKILL_DIR/scripts/codex_review.py" native-review \
-  --cd /path/to/repo \
-  --uncommitted \
-  --preset quick \
-  --dry-run --no-update-check
-```
-
-## 與 Codex 子代理的差異
-
-| | Codex 子代理審查 | `$codex-reviewer` |
-|---|---|---|
-| 定位 | 主任務內平行分工 | 交付前的獨立品質閘門 |
-| 執行 | 多個子代理執行緒，由主代理彙整 | 獨立、唯讀的 Codex CLI 程序 |
-| 控制 | 通常繼承主任務的權限與設定 | 固定範圍、模型、推理強度、逾時與輸出契約 |
-| 成本 | 每個子代理各自消耗 token | 預設單一 reviewer，成本較可預測 |
-| 適用 | 規格、標準、測試等過程檢查 | 最終差異、正式驗收與可稽核結果 |
-
-兩者可以互補，但不要重複審查相同面向。若主任務已用子代理檢查規格或標準，最後只讓 `$codex-reviewer` 審查最終差異或尚未覆蓋的風險。此 skill 預設啟用 `--minimal-context`，不展開子代理；只有明確選用 generic `ultra` 才啟用模型的自動分工。
-
-## Modes
-
-| Mode | Use when |
+| 想做的事 | 使用方式 |
 |---|---|
-| `native-review` | 精確的 `--base`、`--commit` 或 `--uncommitted` review |
-| `structured-review` | 需要 native-compatible structured findings |
-| `bounded-review` | 主程序封裝精確 code/range/diff，child 僅讀 packet 且禁止 tools |
-| `custom` / `focused` / `diff` | 自訂 criteria、任意 range 或特定檔案 |
-| `security` / `performance` / `architecture` / `quality` | Generic 專項 review |
-| `doctor` | Binary、version、catalog 或 Git diagnostic |
+| 比較目前分支與 main 的共同起點 | `review --base main` |
+| 只看某次提交，合併提交以第一個父提交為基準 | `review --commit HEAD` |
+| 追加驗收情境 | `review --instructions "核對同一通知送兩次的結果"` |
+| 先看範圍與命令，不執行推理 | `review --dry-run --result-json "$OUT/plan.json"` |
+| 用既有結果重建清單，不再呼叫模型 | `report --previous "$OUT/result.json" --report-html "$OUT/review.html"` |
+| 核對版本並找出原始檔與行號 | `locate --previous "$OUT/result.json" --select 1,3` |
+| 修正後只複查所選檔案的未提交差異 | `recheck --previous "$OUT/result.json" --select 1,3 --result-json "$OUT/recheck.json" --markdown` |
 
-依 0.159.3 原始碼核對，Native review 不會套用 output schema、images 或 live search，也不使用 Ultra subagents。Helper 會對不相容組合 fail fast；需要這些能力時使用 generic mode。
+建議把輸出存在專案外，避免下次把舊報告一起送審。輸出前會檢查目的地是否指向受審檔案，包含硬連結。完整工作區審查會等版本核對結束，才在專案內建立指定的新紀錄檔。
 
-## Presets
+預設報告不附原始碼。確認適合揭露時，加 `--include-source` 會核對檔案內容後附上引用行，每項最多 12 行，每行最多 240 字。檔名、說明與證據仍可能涉及私有資訊，請先檢查再分享。要嵌入支援的 App，可用 `--ui-fragment` 產生互動片段。App 是否能直接送出交辦取決於當下可用的功能。
 
-| Preset | Model / reasoning | Typical use |
+<a id="presets"></a>
+## 審查強度
+
+| 選項 | 推理強度 | 適合時機 |
 |---|---|---|
-| `quick` | `gpt-6.1-sol` medium | 快速找阻塞問題 |
-| `standard` | `gpt-6.1-sol` high | 預設日常 review |
-| `deep` | `gpt-6.1-sol` xhigh | 複雜、高價值變更 |
-| `ultra` | `gpt-6.1-sol` ultra | Generic、可平行拆解的明確 opt-in |
+| `--quick` | medium | 開發途中先掃一眼 |
+| `--preset standard` | high | 日常審查與正式檢查，預設值 |
+| `--preset deep` | xhigh | 經明確指定，深入看複雜問題 |
+| `--preset ultra` | ultra | 明確允許分工的通用審查，最多兩個並行代理 |
 
-Helper 會用 `codex debug models` 驗證模型與 reasoning support，不假設帳號已開放指定模型。`--quick` 是 `--preset quick` 的 alias。
+所有模式固定使用 `gpt-6.3-astra`。模型或推理能力不符就停下來說明。原生審查與限定範圍審查都不使用 ultra。另有 `--reasoning-effort max`，限能完整計算差異的單一專案，最多 15 個檔案、1,200 行增刪，不能略過上限。限定範圍模式只接受 standard 和 deep。
 
-所有 preset 在模型或所需 reasoning 不可用、catalog 完全不可取得時直接回報原因，沒有自動模型備援。其他模型必須明確用 `--model` 選定並通過 catalog 驗證；已退役模型即使被舊 catalog 列出也會拒絕。Catalog 優先刷新，失敗可用 bundled catalog 驗證客戶端能力並警告，但不保證帳號模型權限。內建審查同步指定 `review_model`，避免使用者或 profile 設定蓋過選定模型。
+<a id="bounded-review-contract"></a>
+## 限定範圍，把證據交給審查者
 
-所有 review 都明確停用 hooks。一般 preset 同時停用 `multi_agent`、`multi_agent_v2` 並設定 `agents.enabled=false`，即使使用者／profile 或 model catalog 預設 V2，也禁止委派。Generic `ultra` 才允許委派，由目前模型／provider 選擇 V1 或 V2，代理並行上限為 2；native 與 bounded 禁止 ultra。`--full-context` 不會改變這些限制。
+已經知道問題在哪幾個檔案時，主代理可以先抽出指定內容，附上測試結果。審查程序只接收這份資料，工具呼叫上限為零。結果記錄實際檔案數、行數、位元組數與內容雜湊，方便核對審了什麼。
 
-`max` 不屬於 preset。只有明確傳入 `--reasoning-effort max` 才會使用，且必須是完整 sizing 的單一 repo scope，最多 15 個 changed files／1200 changed lines，不能用 `--allow-large-diff` 繞過。
+以下範例在本專案執行，只看目前提交中負責放行判定的檔案。
 
-## Bounded Review Contract
-
-`--bounded-scope` 使用 version 1 JSON file，v1 只支援單一 repo：
-
-```json
+```bash
+cat > "$OUT/scope.json" <<'JSON'
 {
   "version": 1,
   "kind": "commit_snapshot",
   "commit": "HEAD",
-  "files": [
-    {"path": "src/aes.ts", "ranges": [{"start": 40, "end": 96}]}
-  ]
+  "files": [{"path": "scripts/codex_reviewer/gate.py", "ranges": [{"start": 11, "end": 34}]}]
 }
+JSON
+python3 "$REVIEW" bounded --bounded-scope "$OUT/scope.json" \
+  --result-json "$OUT/bounded.json" --markdown
 ```
 
-其他 kind：
+`commit_snapshot` 取指定行，首尾都包含。要看某次提交的差異，用 `commit_diff` 和檔名陣列。要看尚未提交的差異，用 `uncommitted_diff` 和檔名陣列，省略 `commit`。只接受專案內的相對路徑。
 
-- `commit_diff`：`commit` 加上 `files` path allowlist。
-- `uncommitted_diff`：只封裝 `files` 指定的 staged、unstaged、untracked layers。
-
-選填 evidence JSON：
+可加 `--evidence-json` 傳入主代理的檢查結果。下方是格式示例，請填入實際結果。
 
 ```json
 {
   "version": 1,
   "checks": [
-    {"name": "targeted unittest", "status": "passed", "detail": "23/23"},
-    {"name": "integration", "status": "not_run"}
+    {"name": "重送通知", "status": "passed", "detail": "同一筆訂單只入帳一次"},
+    {"name": "舊版畫面", "status": "not_run", "required": false}
   ]
 }
 ```
 
-Status 只接受 `passed`、`failed`、`not_run`。Scope／evidence 都拒絕未知欄位；scope 另拒絕絕對路徑、`..`、重複／重疊／越界 range、binary 與無效 ref。Git 抽取在主程序完成，Codex stdin 只收到 canonical JSON packet。Result envelope 會記錄實際 files／lines／bytes、scope fingerprint、packet hash 與 prompt hash。
+檢查預設為必要項目。必要檢查出現 `failed` 或 `not_run` 會留下證據缺口。沒有提供測試資料，代表這份審查沒有附測試證明。
 
-Bounded 固定 bundled schema、`standard` 預設、`--ignore-user-config`、minimal context、零工具與 262144-byte JSONL 預算；預設 absolute hard timeout 為 600 秒並停用 idle timeout，避免無工具的靜默推理被誤判為停滯。可顯式選 `deep`，但不會自動升級。它拒絕 search、images、full-context、profile、isolated、add-dir、scope-manifest 與自訂 schema/prompt。
+<a id="gate"></a>
+## 正式審查怎麼判定
 
-## Useful Options
+需要讓 CI 決定是否繼續時，在 `review` 或 `bounded` 加上 `--enforce-gate`。一般執行的退出碼 0 只代表命令成功完成。正式審查另檢查結論、問題優先度與證據是否充分。
 
-- `--instructions <TEXT>`：加入 repo-specific review criteria。
-- `--profile <NAME>`：載入 `$CODEX_HOME/<NAME>.config.toml` V2 profile。
-- `--fast`：使用 catalog 提供的 Fast tier；增加 usage，只能 opt-in。
-- `--strict-config`：未知 config field 直接失敗，適合 diagnostic/CI。
-- `--update-check`：符合最低版本後仍檢查更新，尊重快取。
-- `--no-update-check`：本次停用 CLI 安裝／更新，覆蓋環境設定；版本不足仍失敗。
-- `--force-update-check`：忽略快取，立即依既有安裝來源執行更新。
-- `--result-json <FILE>`：額外寫入精簡的 `schema_version: 2` result envelope；不取代 stdout final text，也不重複 raw JSONL。
-- `--include-events`：明確要求把已遮蔽的 events 放入 `--result-json`；一般情況使用 `--output` 保存 raw JSONL。
-- `--output <FILE>`：保存 raw stdout / JSONL。
-- `--last-message-output <FILE>`：保存 final reviewer message。
-- `--scope-manifest <FILE>`：宣告跨 repo generic review 的所有 Git scope，並聚合 preflight sizing。
-- `--bounded-scope <FILE>`：單 repo strict bounded scope；只供 `bounded-review`。
-- `--evidence-json <FILE>`：主 agent 已執行的 check evidence；reviewer 不重跑 tests。
-- `--enforce-gate`：passed／warnings exit 0、blocked exit 2、failure／inconclusive exit 1。
-- `--max-tool-calls <N>`：既有模式預設 unlimited；bounded 固定 0。
-- `--max-jsonl-bytes <N>`：既有模式預設 unlimited；bounded 預設 262144。
-- `--idle-timeout <SECONDS>`：無 stdout/stderr 活動的停滯上限；bounded 預設 `0`（停用），既有模式預設 `180`。
-- `--hard-timeout <SECONDS>`：整次執行的絕對上限；bounded 預設 `600`，既有模式預設 `300`；`--timeout` 保留為相容 hard timeout。
-- `--minimal-context`／`--full-context`：只控制 plugins／apps 載入；預設停用。兩者都停用 hooks，一般 preset 禁止委派，generic ultra 才允許委派；不代表停用一般 skills 或所有 MCP。Bounded 另停用 Code Mode，拒絕任何工具事件。
-- `--ignore-user-config`：忽略 base user config；`--isolated` 另外忽略 rules，兩者用途不同。
-- `--allow-large-diff`：越過一般大型 diff guard；應先拆 task 或 module，且不能用於 `max`。
+| 退出碼 | 判定 | 下一步 |
+|---|---|---|
+| `0` | 結論正確，無關鍵缺口。只剩 P3 時為帶提醒通過 | 繼續既定流程，保留提醒 |
+| `2` | 有 P0、P1 或 P2 問題 | 核對原因並修正，再驗證受影響範圍 |
+| `1` | 執行失敗、缺少結論、證據不足或選項不適用 | 查看錯誤或補齊關鍵證據 |
+| `130` 或 `143` | 使用者中斷或程序收到結束訊號 | 核對取消原因 |
 
-跨 repo manifest 範例：
+快速檢查、純文字模式、試跑、自訂格式和局部複查都不能替整份變更放行。只有進度訊息、審查逾時或必要檢查沒做，也拿不到正式通過。第一份結果保持原樣，方便回查每項問題的處置。限定審查的結論只適用於報告列出的檔案、差異或行數。
 
-```json
-{
-  "version": 1,
-  "scopes": [
-    {"repo": "/path/to/api", "kind": "base", "value": "main"},
-    {"repo": "/path/to/web", "kind": "uncommitted"}
-  ]
-}
-```
-
-```bash
-python3 "$SKILL_DIR/scripts/codex_review.py" custom \
-  --cd /path/to/api \
-  --scope-manifest /tmp/review-scope.json \
-  --preset standard \
-  "Review the declared cross-repository change"
-```
-
-`deep` custom review 必須有 `--scope-manifest` 或 `--review-range`。Scope manifest 只供 generic mode；native／structured 仍使用自身精確 scope flags。`--review-range` 只做 sizing，不會改寫 prompt 或真正縮小 child scope。
-
-Structured review 預設使用 [references/review_output_schema.json](references/review_output_schema.json)。Schema 採用 Codex native field names，但 enforcement 由 generic `codex exec --output-schema` 提供。
-
-只要兩個 review 共用任一 `cwd`、`--add-dir` 或 manifest repo，就不能同時執行。`agent_message`、skills context budget 警告與 heartbeat 都是進度訊號；必須等待 `turn.completed` 與有效 final result，不要在原 process 尚未結束時啟動 fallback。Timeout 的 `partial_progress` 明確是未驗證進度，不得視為通過；scope 不變時也禁止只換 mode、preset 或 isolation 旗標重試。
-
-## Review Contract
-
-- Read-only：不修改、commit、push、merge 或 deploy。
-- Findings-first：只回報 discrete、actionable、evidence-backed issues。
-- Scope-bound：避免 pre-existing、無關 refactor 與純風格噪音。
-- Defensive security：描述風險與修法，不產生 exploit walkthrough。
-- Independent verification：主 agent 必須重新核對高風險 finding，不能把 reviewer 當成最終裁決者。
-- Quick 只做 triage，不代表 quality gate 完成；窄 tracer 先跑 bounded `standard`，證據不足時才明確升級 `deep`。
-- P0–P2 為 `blocked`；僅 P3 為 `passed_with_warnings`。原始結果保留不改寫。一般第二意見由主代理附證據記錄採納／不採納，未變更程式或關鍵證據不必重跑；正式品質關卡依專案要求修正、複查或取得例外，不把 blocked 說成 passed。
-
-
-## 自訂格式與驗證依賴
-
-只有自訂 `--schema` 需要 `jsonschema==4.26.0`；一般及內建格式審查仍不需要額外套件。請使用獨立環境安裝，不修改系統 Python：
-
-```bash
-python3 -m venv "$HOME/.venvs/codex-reviewer"
-"$HOME/.venvs/codex-reviewer/bin/python" -m pip install -r "$SKILL_DIR/requirements-schema.txt"
-"$HOME/.venvs/codex-reviewer/bin/python" "$SKILL_DIR/scripts/codex_review.py" custom \
-  --no-update-check --schema /absolute/path/schema.json "Review the specified scope"
-```
-
-啟動前確認套件與規則有效，完成後再驗證回覆。未指定 `$schema` 時採 Draft 2020-12；已知版本依宣告驗證，未知版本拒絕。參照只能指向同一份文件，不讀取網路或外部檔案；`format` 保持註記語意，不額外檢查 Email 等格式。格式不符會回報欄位位置，`success=false`；格式通過並不代表品質閘門通過。使用者提供的 schema 若剛好與內建 schema 相同，仍按自訂 schema 處理。
+若模型已完成，但個別問題的格式或位置無法核對，工具會回傳 `1`。`--result-json` 保存完整回覆和 `invalid_findings`，以從 0 開始的索引對應原始 `findings`。`--markdown`、`--report-html`、`--ui-fragment` 和離線 `report` 都能顯示其餘有效項目。版本變動、逾時或缺少完整結論時，不會沿用舊位置。
 
 ## 相容性與保護措施
 
-- 2026-10-01：本機 CLI 0.159.3 catalog 已確認 `gpt-6.1-sol` 支援所有 preset 的 reasoning 等級；native、structured、bounded、custom 與 ultra 的命令預覽，以及 bounded 九項工具停用開關均通過實機檢查。快速 doctor 完成；完整 doctor 完成並保留本機設定、網路與歷史資料等 warning。這些檢查未執行真實模型審查。
-- JSONL 相容性測試依官方 0.159.3 event schema 建立離線案例，驗證命令啟動失敗、提早輸出、未完成進度、完整 usage 與 bounded 零工具限制；案例不是模型實跑紀錄。
-- 歷史驗證（2026-09-05）：0.153.3 已核對官方原始碼與版本說明；0.153.2 已完成參數、模型清單、停用功能檢查與 Astra standard 限定範圍審查及複查。此紀錄保留舊模型的流程證據，其他模式的真實執行尚未驗證。
-- 輸出路徑與範圍、格式、證據或圖片輸入衝突時，退出且不寫入任何輸出；包含符號連結及硬連結別名。
-- 限定範圍的 Git 差異按檔名字面比對，`[id].tsx` 不會展開成其他檔名。
-- 限定範圍模式額外停用命令工具與搜尋，必要停用功能無法確認時提前失敗。檔案修改及未知輸出事件都會阻止通過；事件偵測不代表副作用發生前的完整攔截。
-- Ctrl+C／SIGTERM 先清除子程序再釋放鎖，`execution_status=interrupted`、`success=false`、品質無法確認；退出碼分別為 130／143。Windows Ctrl+Break 同樣視為取消並回傳 130；強制結束程序無法保證產生取消結果檔。
+- v3 保留 `structured-review`、`bounded-review`、`native-review` 和原有專項命令。原生模式採用 Codex 內建規則。自訂規格、圖片、跨專案與進階參數見 [操作細節](references/operation-details.md)。
+- `--result-json` 保留 `schema_version: 2` 外層格式。內建審查新增 `evidence_gaps`、例子、建議、驗證方式和證據。依賴舊欄位集合的解析器需依 [v3 格式](references/review_output_schema.json) 更新。舊結果缺少位置紀錄，不能用來定位或複查。
+- 同一專案的不同子目錄共用執行鎖。限定範圍模式預設 600 秒，完整審查預設 300 秒。逾時請核對範圍與進度，不會自動換模型重跑。
+- 所有審查使用唯讀沙箱。限定範圍還會停用工具開關並檢查事件，遇到工具呼叫或未知事件即失敗。這些檢查無法保證在所有副作用發生前攔截。
 
-本機驗證使用模擬 CLI 與暫存 Git 專案。完整測試可在上述虛擬環境執行 `python -m unittest discover -s tests -v`；自訂格式測試需要先安裝選填依賴。
+## 自訂格式與驗證依賴
 
-2026-09-05 首輪真實審查涵蓋 18 個檔案，約 110 秒完成，發現一個已在本機重現的格式參照問題。修正後只複查格式驗證程式與測試，約 41 秒完成且無發現；原 120 項完整測試之外，另通過新增案例後的 6 項格式驗證測試。這些是單次執行證據，不代表 Astra 審查品質、典型耗時或用量的基準測試。
+自訂 `--schema` 才需要安裝 `requirements-schema.txt`。在專案根目錄執行本機測試，測試使用模擬 CLI，不消耗模型用量。
+
+```bash
+python3 -m pip install -r requirements-schema.txt
+python3 -m unittest discover -s tests -v
+```
+
+如已安裝 Playwright 和 Chromium，先執行前面的介面示範，再用 `node tests/review_ui.cjs "$OUT"` 測試操作。加上第二個目錄參數可重新擷取兩張截圖。已安裝 Chrome 時可設 `CHROME_CHANNEL=chrome`。
 
 ## Windows 執行相容性
 
-- 與 Codex／Git 的文字交換明確使用 UTF-8，Windows 終端輸出也設定為 UTF-8；無效的模型輸出編碼會回報失敗。
-- 輸出檔不再要求 Windows 不提供的 `os.fchmod`。Windows 沿用目錄的存取權限，不宣稱 POSIX `0600` 等同於 Windows 的私人檔案權限；請將審查結果放在僅本人可存取的目錄。
-- 使用 Windows 原生檔案鎖限制同一專案的並行審查。程序退出後由系統釋放鎖；沒有可用鎖機制時提前失敗。
-- 使用 Windows Job Object 管理啟動器、Codex 與正常建立的子程序。啟動器須先納入管理才能啟動 Codex，取消或逾時會終止整組程序；主代理程序意外退出時由系統清理。若系統限制阻止加入作業物件，提前失敗，不退回無管理的執行模式。
-- 已加入 `windows-latest`、Python 3.10／3.13 的無模型測試：`python -m unittest tests.test_windows_compat -v`。本次開發在 macOS；Windows 原生鎖、作業物件、Ctrl+Break 與 Codex 真實執行仍待 Windows CI／實機驗證，不能以 macOS 測試取代。
+Windows 使用 UTF-8、原生檔案鎖與 Job Object 管理子程序，輸出沿用目錄存取權限。使用 `python -m unittest tests.test_windows_compat -v` 在 Windows 驗證。上方範例使用 Bash。
 
-## Files
-
-- `SKILL.md`：agent workflow、trigger 與 quality gate
-- `scripts/codex_review.py`：CLI wrapper
-- `scripts/codex_reviewer/updates.py`：npm 優先、standalone bootstrap 與 update cache
-- `references/codex_cli_reference.md`：0.159.3 原始碼能力核對、V2 profile 與診斷
-- `references/example_prompts.md`：parameterized generic prompts
-- `references/review_output_schema.json`：v2 native-compatible schema
-- `agents/openai.yaml`：Codex UI metadata
-
-更完整的 CLI 行為與官方來源見 [references/codex_cli_reference.md](references/codex_cli_reference.md)。
+[技能入口](SKILL.md) · [CLI 診斷與版本](references/codex_cli_reference.md) · [審查提示範例](references/example_prompts.md) · [v3 設計與驗收](references/v3-plan.md)
