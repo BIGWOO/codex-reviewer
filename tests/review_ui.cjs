@@ -58,6 +58,16 @@ async function check(page, width, theme) {
   assert.equal(await draft.isVisible(), false);
   await board.locator('.cr-toggle').nth(2).press('Enter');
   assert.equal(await board.locator('.cr-detail:visible').count(), 1);
+  await page.goto(pathToFileURL(path.join(dir, 'recheck.html')).href);
+  assert.match(await board.locator('h2').innerText(), /局部複查未發現問題/);
+  const outcomes = await board.locator('.cr-outcomes > div').allInnerTexts();
+  assert.deepEqual(outcomes.map(line => line.split(' ')[0]), ['R1', 'R3']);
+  assert.match(await board.locator('.cr-cheer').innerText(), /50 元/);
+  assert.equal(await overflow(), false);
+  if (screenshots && width === 820 && theme === 'light') {
+    await page.mouse.move(0,0);
+    await board.screenshot({path: path.join(screenshots, 'review-recheck.png')});
+  }
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
 }

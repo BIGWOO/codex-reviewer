@@ -79,12 +79,11 @@ def make_demo(directory):
         (repo / "receipt.py").write_text(
             'def receipt(order):\n    return "已入帳"\n', encoding="utf-8"
         )
+        cli = ("--codex-bin", str(make_fake_codex(root)), "--cd", str(repo))
+        previous = root / "review.json"
         result = run_cli(
-            "review",
-            "--codex-bin",
-            str(make_fake_codex(root)),
-            "--cd",
-            str(repo),
+            "review", *cli,
+            "--result-json", previous,
             "--include-source",
             "--markdown",
             "--report-html",
@@ -96,6 +95,37 @@ def make_demo(directory):
         if result.returncode:
             raise RuntimeError(result.stderr)
         print(result.stdout)
+
+        # Keep the unselected cancellation issue in this simulated follow-up.
+        (repo / "rewards.py").write_text(
+            "def on_payment(wallet, order):\n    wallet.credit_once(order.id, order.reward)\n",
+            encoding="utf-8",
+        )
+        (repo / "receipt.py").write_text(
+            'def receipt(order):\n    return "已入帳" if order.credited else "處理中"\n',
+            encoding="utf-8",
+        )
+        follow_up = {
+            "overall_correctness": "patch is correct",
+            "overall_confidence_score": 0.98,
+            "overall_explanation": (
+                "第 1、3 項已修正。第 2 項的取消訂單問題仍待處理。\n"
+                "亮點｜同一筆通知來兩次，會員的 50 元回饋還是 50 元。"
+            ),
+            "findings": [],
+            "evidence_gaps": [],
+            "recheck_results": [
+                dict(id="R1", status="resolved", finding=0, reason="同一筆訂單只會入帳一次。"),
+                dict(id="R3", status="resolved", finding=0, reason="回饋到帳前，收據會顯示「處理中」。"),
+            ],
+        }
+        result = run_cli(
+            "recheck", *cli, "--previous", previous, "--select", "1,3",
+            "--report-html", directory / "recheck.html",
+            env={"FAKE_CODEX_FINAL": json.dumps(follow_up)},
+        )
+        if result.returncode:
+            raise RuntimeError(result.stderr)
 
 
 if __name__ == "__main__":
