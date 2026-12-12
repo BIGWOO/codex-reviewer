@@ -321,6 +321,7 @@ class V3Tests(unittest.TestCase):
         checked = json.loads(new_receipt.read_text(encoding="utf-8"))
         self.assertEqual(checked["gate_status"], "not_evaluated")
         self.assertIn("局部", presentation(checked)["status"])
+        self.assertIn("R1", presentation(checked)["cheer"])
         packet = json.loads(read_fake_log(self.log)[-1]["stdin"])
         self.assertEqual(packet["scope"]["files"], ["rewards.py"])
         self.assertEqual(packet["scope"]["recheck"]["ids"], ["R1"])
@@ -487,10 +488,12 @@ class V3Tests(unittest.TestCase):
         for rows in ([done], [done, done], []):
             missing = follow(dict(CLEAN, recheck_results=rows))
             self.assertEqual(missing["gate_status"], "inconclusive")
+            self.assertFalse(presentation(missing)["cheer"])
             self.assertIn("R3 需要證據", markdown(presentation(missing)))
         fixed = follow(dict(CLEAN, recheck_results=[done, dict(done, id="R3")]))
         self.assertEqual(fixed["gate_status"], "not_evaluated")
         self.assertEqual(len(presentation(fixed)["outcomes"]), 2)
+        self.assertTrue(presentation(fixed)["cheer"])
 
     def test_snapshot_without_findings_still_identifies_file_and_lines(self):
         scope = self.root / "scope.json"
@@ -542,6 +545,7 @@ class V3Tests(unittest.TestCase):
             self.assertEqual(data["gate_status"], "inconclusive")
             self.assertEqual(data["structured_result"], payload)
             self.assertEqual(set(data["invalid_findings"]), {"1"})
+            self.assertFalse(presentation(data)["cheer"])
             self.assertIn("不能放行", html.read_text())
             self.assertIn("原始回覆第 2 項", proc.stdout)
             self.assertNotIn("訂單已取消", proc.stdout)
@@ -756,3 +760,48 @@ class V3Tests(unittest.TestCase):
                 self.assertIn(f"1  original {n}", html.read_text())
             with self.assertRaisesRegex(ValueError, "仍是原版本"):
                 recheck_scope(data, "1", str(self.repo))
+
+    def test_clean_review_cheer_is_grounded_and_stable_across_reports(self):
+        benefit = "同一筆通知重送，會員也只領到一次回饋"
+        payload = dict(CLEAN, overall_explanation=f"已核對回饋流程。\n亮點｜{benefit}。")
+        html = self.root / "clean.html"
+        proc = self.cli("review", "--markdown", "--result-json", self.receipt,
+                        "--report-html", html, payload=payload)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = json.loads(self.receipt.read_text())
+        self.assertEqual(data["structured_result"], payload)
+        view = presentation(data)
+        self.assertEqual(view["summary"], "已核對回饋流程。")
+        self.assertTrue(view["cheer"].startswith(benefit + "。"))
+        self.assertGreater(len(view["cheer"]), len(benefit) + 1)
+        self.assertIn(view["cheer"], html.read_text())
+        self.assertIn(view["cheer"], proc.stdout)
+        self.assertEqual(proc.stdout.count(benefit), 1)
+        fragment = self.root / "clean-fragment.html"
+        replay = self.cli("report", "--previous", self.receipt, "--ui-fragment", fragment)
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+        self.assertEqual(replay.stdout, proc.stdout)
+        self.assertIn(view["cheer"], fragment.read_text())
+        self.assertEqual(len([c for c in read_fake_log(self.log) if "exec" in c["argv"]]), 1)
+        variants = {presentation(dict(data, structured_result=dict(payload,
+                    overall_explanation=f"核對第 {i} 批。\n亮點｜{benefit}。")))["cheer"]
+                    for i in range(24)}
+        self.assertGreater(len(variants), 1)
+
+    def test_cheer_stays_off_for_warnings_quick_and_missing_evidence(self):
+        payload = dict(CLEAN, overall_explanation="已檢查。\n亮點｜只發一次回饋。")
+        data = self.inspect(payload=payload)
+        for changes in (dict(gate_status="not_evaluated"), dict(review_verdict="inconclusive"),
+                        dict(policy_violation={"type": "tool"}), dict(evidence_gaps=["沒跑必要測試"]),
+                        dict(structured_result=dict(payload, evidence_gaps=["缺證據"]))):
+            with self.subTest(changes=changes):
+                view = presentation(dict(data, **changes))
+                self.assertFalse(view["cheer"])
+                self.assertNotIn("只發一次回饋", markdown(view))
+        warning = dict(self.payload["findings"][0], priority=3, title="[P3] 有待修的小問題")
+        result = self.inspect(payload=dict(payload, findings=[warning]))
+        self.assertEqual(result["gate_status"], "passed_with_warnings")
+        self.assertFalse(presentation(result)["cheer"])
+        quick = self.inspect("--quick", payload=payload)
+        self.assertFalse(presentation(quick)["cheer"])
+        self.assertFalse(presentation(self.inspect(payload=CLEAN))["cheer"])

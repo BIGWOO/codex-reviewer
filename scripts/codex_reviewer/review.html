@@ -7,6 +7,7 @@
       <details class="cr-coverage" hidden><summary class="cursor-interaction">查看限定範圍</summary></details>
       <div class="cr-outcomes"></div>
       <div class="cr-gaps"></div>
+      <div class="cr-cheer" hidden></div>
     </header>
     <div class="cr-body"></div>
     <footer class="cr-bottom">
@@ -91,6 +92,7 @@
 #cr-inspection .cr-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 17px;gap:10px;flex:1;padding:9px 8px 9px 3px;min-width:0}
 #cr-inspection .cr-toggle[aria-expanded=true] .cr-summary{font-weight:600}
 #cr-inspection .cr-advice{margin-top:6px}
+#cr-inspection .cr-cheer{margin-top:12px;padding:9px 12px;border-radius:10px;background:light-dark(#edf8f3,#18372d);color:light-dark(#175d45,#b1e8ce)}
 #cr-inspection .cr-summary{display:flex;min-width:0;gap:6px;align-items:baseline}
 #cr-inspection .cr-impact{color:var(--ink)}
 #cr-inspection .cr-example{border-left:2px solid var(--focus);margin:10px 0;padding:2px 12px;color:var(--ink)}
@@ -140,6 +142,11 @@ get('.cr-mode').textContent=report.model+' · '+report.effort;
 get('h2').textContent=report.status;
 get('.cr-overview span').textContent=(Number.isInteger(report.files)?report.files+' 個檔案 · ':'')+data.length+' 項發現';
 get('.cr-advice').textContent=report.summary;
+if(report.cheer){
+ const line=get('.cr-cheer');
+ line.textContent=report.cheer;
+ line.hidden=false;
+}
 for(const file of report.coverage||[]){
  const section=get('.cr-coverage');
  const line=document.createElement('div');line.textContent=file;

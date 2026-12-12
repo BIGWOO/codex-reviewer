@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import random
 import re
 
 from .catalog import DEFAULT_MODEL
@@ -51,6 +52,41 @@ def _revision(loc):
         return "刪除前暫存內容 " + ref[5:13]
     label = ref[:8] + ("^1" if ref.endswith("^1") else "")
     return "刪除前 " + label if loc.get("deleted") or ref.endswith("^1") else label
+
+
+def _summary(result, key, outcomes, missing):
+    payload = result["structured_result"]
+    text = payload["overall_explanation"].strip()
+    # The model supplies a fact. Only the local, validated result can add praise.
+    summary, marker, benefit = text.rpartition("\n亮點｜")
+    if not marker or not summary.strip() or not benefit.strip() or "\n" in benefit:
+        summary, benefit = text, ""
+    if partial_report(result) or missing:
+        return "僅列出可核對的發現，請先補齊證據。", ""
+    recheck = bool(result["scope"].get("recheck"))
+    clean = (
+        result["gate_status"] == ("not_evaluated" if recheck else "passed")
+        and result.get("review_verdict") == "correct"
+        and payload["overall_correctness"] == "patch is correct"
+        and not (payload["findings"] or payload["evidence_gaps"] or result.get("evidence_gaps"))
+        and not (result.get("policy_violation") or result.get("timed_out") or result.get("error"))
+        and (not recheck or (outcomes and all(row["status"] == "resolved" for row in outcomes)))
+    )
+    if not clean:
+        return summary.strip(), ""
+    # Use the report identity so Markdown, offline HTML and the app agree on replay.
+    rng = random.Random(key)
+    if not benefit and outcomes:
+        benefit = f"連 {rng.choice(outcomes)['id']} 這個細節也修好了"
+    if not benefit:
+        return summary.strip(), ""
+    ending = rng.choice((
+        "這個細節，值得幫你加一顆星 ⭐",
+        "替未來的你跟今天的你說聲謝啦 XD",
+        "這杯珍奶，算我精神上請的 🧋",
+        "這種改動我喜歡，擊個掌 🙌",
+    ))
+    return summary.strip(), benefit.strip().rstrip("。") + "。" + ending
 
 
 def presentation(result):
@@ -136,6 +172,8 @@ def presentation(result):
     if kind:
         label = f"{kind} · {label}"
     identity = json.dumps([scope, payload, locations, result.get("packet_sha256")], sort_keys=True)
+    key = file_digest(identity.encode())[:12]
+    summary, cheer = _summary(result, key, outcomes, missing)
     metrics = scope.get("metrics", {})
     count = metrics.get("files", metrics.get("changed_files"))
     status = GATES[result["gate_status"]]
@@ -149,12 +187,12 @@ def presentation(result):
             status = "複查仍缺證據，不能放行"
     labels = {"resolved": "已驗證修正", "unresolved": "仍有問題", "insufficient_evidence": "需要證據"}
     return dict(
-        key=file_digest(identity.encode())[:12],
+        key=key,
         items=items,
         coverage=coverage,
         outcomes=[f"{row['id']} · {labels[row['status']]}　{row['reason']}" for row in outcomes],
-        summary=("僅列出可核對的發現，請先補齊證據。" if partial or missing
-                 else payload["overall_explanation"]),
+        summary=summary,
+        cheer=cheer,
         scope=label,
         files=count,
         status=status,
@@ -241,6 +279,8 @@ def markdown(view):
         rows.extend(["", _plain(outcome)])
     for gap in view["gaps"]:
         rows.extend(["", f"**還缺的證據**　{_plain(gap)}"])
+    if view.get("cheer"):
+        rows.extend(["", "> " + _plain(view["cheer"])])
     last = None
     for item in view["items"]:
         if last != item["file"]:
