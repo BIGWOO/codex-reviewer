@@ -5,7 +5,7 @@
 # Codex Reviewer
 
 **English** · [繁體中文](README.zh-TW.md)<br />
-[Screenshots](#walkthrough) · [Try the demo](#demo) · [Install](#install) · [Quick start](#quick-start) · [Presets](#presets) · [Documentation](#documentation)
+[Screenshots](#walkthrough) · [Try the demo](#demo) · [Install or upgrade](#upgrade) · [Quick start](#quick-start) · [Presets](#presets) · [Documentation](#documentation)
 
 </div>
 
@@ -23,6 +23,24 @@ Independent, read-only code review with `gpt-6.3-astra`. The standalone Codex CL
 [![Tests](https://img.shields.io/github/actions/workflow/status/BIGWOO/codex-reviewer/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/BIGWOO/codex-reviewer/actions/workflows/test.yml)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-343B43?style=flat-square)
 ![Codex CLI 0.177.3+](https://img.shields.io/badge/Codex_CLI-0.177.3%2B-343B43?style=flat-square)
+
+<a id="upgrade"></a>
+
+### Ask your agent to install or upgrade
+
+Paste this into the environment where you run reviews. Windows and WSL have separate installations.
+
+```text
+Install or upgrade BIGWOO/codex-reviewer to the latest stable release. Identify my OS and current skill directory.
+Check Git and Python 3.10+. Install missing prerequisites from official sources at user level only.
+Download install.py from https://github.com/BIGWOO/codex-reviewer/releases/latest into a new temporary directory.
+Verify its SHA-256 against the release, then run Python with -I -B -S <full installer path> --migrate --ensure-cli.
+Keep backups, existing tools and login settings. Stop and explain if you find separate copies or local edits,
+or if you need administrator access or my login. Report the release, commit, paths, CLI source, doctor and dry run.
+Do not run a model review.
+```
+
+[Manual setup](#install) · [Latest release](https://github.com/BIGWOO/codex-reviewer/releases/latest)
 
 <a id="walkthrough"></a>
 
@@ -88,16 +106,23 @@ You need **Python 3.10+, Git, stable Codex CLI 0.177.3+**, and a signed-in accou
 
 **The standalone CLI needs no Node.js or npm for everyday reviews.** The helper checks non-npm installations first, even when a newer npm launcher appears earlier on PATH. If none qualify, it tries npm installations. Use `--codex-bin` to select a specific executable. Installation and updates are opt-in.
 
-### Install the skill
+### Install or update manually
 
-Use `~/.agents/skills` as the recommended single source:
+Download [install.py](https://github.com/BIGWOO/codex-reviewer/releases/latest/download/install.py) into a new temporary directory and compare its SHA-256 with the [release asset](https://github.com/BIGWOO/codex-reviewer/releases/latest). From that directory, run:
 
 ```bash
-git clone https://github.com/BIGWOO/codex-reviewer.git \
-  "$HOME/.agents/skills/codex-reviewer"
+# macOS / Linux / WSL
+python3 -I -B -S ./install.py --migrate --ensure-cli
 ```
 
-Already installed? Check for local changes first, then update with `git pull --ff-only` from the skill directory. Preserve and resolve local changes or branch divergence before updating.
+```powershell
+# Windows PowerShell
+py -3 -I -B -S .\install.py --migrate --ensure-cli
+```
+
+The installer targets its own release tag. Download a fresh copy for each upgrade. It checks for an existing install under `~/.agents/skills` and `~/.codex/skills`, including a custom `CODEX_HOME`. Clean Git checkouts on `main` can fast-forward. `--migrate` backs up recognized manual copies outside the skills directory before replacing them. Separate installations and local edits require your attention.
+
+`--ensure-cli` runs the official user installer only when no compatible non-npm CLI is available. It may update your user PATH. For a local path and Git check only, add `--dry-run`. Open a new chat after setup and check the loaded skill path. Examples below use the default location for fresh installs.
 
 ### Check your environment
 

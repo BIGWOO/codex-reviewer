@@ -5,7 +5,7 @@
 # Codex Reviewer
 
 [English](README.md) · **繁體中文**<br />
-[看實際畫面](#why-install) · [試用示範](#demo) · [開始使用](#quick-start) · [審查強度](#presets) · [限定範圍](#bounded-review-contract) · [正式審查](#gate) · [使用手冊](references/usage-guide.md)
+[看實際畫面](#why-install) · [試用示範](#demo) · [安裝或升級](#upgrade) · [開始使用](#quick-start) · [審查強度](#presets) · [限定範圍](#bounded-review-contract) · [正式審查](#gate) · [使用手冊](references/usage-guide.md)
 
 </div>
 
@@ -23,6 +23,23 @@ Codex Reviewer 透過獨立的 Codex CLI 程序，用 `gpt-6.3-astra` 做唯讀�
 [![Tests](https://img.shields.io/github/actions/workflow/status/BIGWOO/codex-reviewer/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/BIGWOO/codex-reviewer/actions/workflows/test.yml)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-343B43?style=flat-square)
 ![Codex CLI 0.177.3+](https://img.shields.io/badge/Codex_CLI-0.177.3%2B-343B43?style=flat-square)
+
+<a id="upgrade"></a>
+
+### 貼給 Agent，安裝或升級到最新版
+
+macOS、Windows 和 WSL 都用這段。請貼到平常做審查的環境，Windows 和 WSL 各自安裝。
+
+```text
+請幫我安裝或升級 BIGWOO/codex-reviewer 到最新正式版。先辨識目前系統及技能位置。
+檢查 Git 和 Python 3.10+，缺少時用可信的官方來源在使用者範圍補齊。
+從 https://github.com/BIGWOO/codex-reviewer/releases/latest 下載 install.py 到新暫存目錄，
+核對發布頁的 SHA-256 後，用 Python 執行 -I -B -S <安裝檔完整路徑> --migrate --ensure-cli。
+保留備份，不卸載舊工具、不改登入設定。遇到多份安裝、客製修改、需要管理員權限或本人登入時先停下說明。
+回報版本、提交、安裝位置、備份、CLI 來源與 doctor 和試跑結果。不要發起模型審查。
+```
+
+[手動安裝與排錯](references/usage-guide.md#安裝) · [v3.0.0 更新內容](references/releases/v3.0.0.md)
 
 <a id="why-install"></a>
 
@@ -76,15 +93,16 @@ printf '%s\n' "$OUT/demo.html" "$OUT/recheck.html"
 
 **使用 Codex 獨立版，日常審查完全不需要 Node.js 或 npm。** 審查、複查、產生互動清單和離線報告都能直接使用。內建格式只用 Python 標準函式庫。
 
-準備 Python 3.10 以上版本、Git，以及能使用 Astra 的帳號。請依 [官方安裝說明](https://learn.chatgpt.com/docs/codex/cli) 安裝獨立版 Codex CLI，登入後確認穩定版至少為 `0.177.3`。已經有合用的 CLI 就不用重裝。
+使用[上方提示詞](#upgrade)或依[手冊](references/usage-guide.md#安裝)安裝。需要 Git、Python 3.10 以上、穩定版 Codex CLI `0.177.3` 以上及可使用 Astra 的帳號。`--ensure-cli` 只在缺少合用的非 npm 版時執行[官方安裝程式](https://learn.chatgpt.com/docs/codex/cli)。
+
+安裝後開新對話，請 Agent 確認載入的 `SKILL.md` 來自工具列出的目錄。以下範例用新安裝的預設路徑，舊版原地升級請換成實際路徑。若要重查環境，可執行：
 
 ```bash
-git clone https://github.com/BIGWOO/codex-reviewer.git "$HOME/.agents/skills/codex-reviewer"
 REVIEW="$HOME/.agents/skills/codex-reviewer/scripts/codex_review.py"
 python3 "$REVIEW" doctor
 ```
 
-已安裝技能就直接從 `REVIEW=...` 開始。`doctor` 會列出選用的 CLI、模型、登入設定和 Git 狀態。實際能否使用模型，要以一次完成的審查為準。
+`doctor` 檢查本機設定與登入狀態。試跑只用臨時範例，不會把專案送給模型。帳號能否使用 Astra，仍要以實際審查結果為準。
 
 Reviewer 先找 PATH 和官方安裝目錄中不需要 npm 啟動的 CLI。只要有符合門檻的穩定版，就不執行 npm 或 npm 版啟動器，即使 npm 版比較新也一樣。找不到合用版本時才嘗試 npm 版。也可用 `--codex-bin` 指定執行檔。預設不安裝或升級，詳見 [CLI 參考](references/codex_cli_reference.md#安裝來源與自動更新)。
 

@@ -8,20 +8,43 @@
 
 ## 安裝
 
-`~/.agents/skills` 是建議的單一來源：
+第一次安裝與升級都可以把[這段話](../README.zh-TW.md#upgrade)貼給 Agent。請在平常使用 Reviewer 的環境執行，原生 Windows 與 WSL 的家目錄、CLI 和登入狀態各自獨立。
+
+### 自己執行安裝程式
+
+從[最新正式版](https://github.com/BIGWOO/codex-reviewer/releases/latest)下載 `install.py` 到新的暫存目錄，在該目錄執行第一行，核對結果與發布附件的 SHA-256 一致後，再執行第二行。每次升級都重新下載，因為每份安裝檔只安裝對應的版本。
+
+**macOS、Linux 或 WSL**
 
 ```bash
-git clone https://github.com/BIGWOO/codex-reviewer.git \
-  ~/.agents/skills/codex-reviewer
+shasum -a 256 ./install.py
+python3 -I -B -S ./install.py --migrate --ensure-cli
 ```
 
-驗證 skill 與 runtime：
+Linux 若沒有 `shasum`，可用 `sha256sum ./install.py`。
 
-```bash
-SKILL_DIR="$HOME/.agents/skills/codex-reviewer"
-python3 "$SKILL_DIR/scripts/codex_review.py" doctor \
-  --result-json /tmp/codex-review-doctor.json
+**Windows PowerShell**
+
+```powershell
+Get-FileHash .\install.py -Algorithm SHA256
+py -3 -I -B -S .\install.py --migrate --ensure-cli
 ```
+
+若沒有 `py`，可用 `python --version` 確認為 3.10 以上，再用 `python` 取代 `py -3`。缺少 Python 或 Git 時，先從官方來源安裝。安裝檔本身需要這兩個工具才能執行。
+
+### 安裝時會動到哪些檔案？
+
+- 加上 `--dry-run` 只查本機位置與 Git 狀態，不下載，也不會比對手動副本或驗證 CLI。
+- 新安裝放在 `~/.agents/skills/codex-reviewer`。另會檢查 `~/.codex/skills`、`$CODEX_HOME/skills`、`CODEX_REVIEWER_SKILL_DIR` 和目前專案的同名技能。連到同一目錄只算一份，發現不同副本時先列出位置，不替你決定刪哪份。
+- Git 安裝只接受本專案的 `origin`、乾淨的 `main`，且只能快轉到指定標籤。遇到分支不同、本機修改或額外提交，請先保存工作並確認來源。不要為了更新而重設分支。
+- `--migrate` 允許搬移可核對的手動副本。支援 `v261001` 和本版，需有 `SKILL.md` 和 `scripts/codex_review.py`。核對檔案後，原目錄會移至 `skills` 同層的 `codex-reviewer-backup-*/codex-reviewer`。若新目錄搬入失敗且原位置仍空著，會搬回原檔。其他版本或客製檔案請先人工比對。
+- `--ensure-cli` 找不到合用的非 npm 版時才執行 [OpenAI 官方安裝程式](https://learn.chatgpt.com/docs/codex/cli)，可能更新使用者 PATH。若 `CODEX_REVIEWER_CODEX_BIN` 固定到不合用的版本，先確認該設定。公司政策阻擋安裝時請洽管理員，不要關閉 PowerShell 安全限制。
+
+### 如何確認可用？
+
+工具會列出版本、提交、安裝位置和選用的 CLI，再用臨時 Git 範例執行 `doctor` 和 `review --dry-run`。若已核對版本但診斷失敗，技能檔案已就位，請按提示修復環境後重跑。需要登入時，由本人用工具列出的 CLI 執行 `login`，不要把憑證貼給 Agent。試跑不呼叫模型，也無法證明遠端模型權限。
+
+開新對話，請 Agent 回報載入的 `codex-reviewer/SKILL.md` 路徑，與安裝位置比對。仍是舊版時重新啟動 App。以下範例以預設路徑為準，原地升級時請代入實際位置。
 
 ## 診斷執行環境
 

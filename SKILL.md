@@ -19,7 +19,7 @@ description: 使用 Codex CLI 做獨立、唯讀的第二次程式碼審查，�
 
 ## 取得一份可回查的結果
 
-以下範例在受審專案內執行。將結果存在專案外的私人目錄，記住路徑供本次對話後續查詢。
+以本次實際載入的 `SKILL.md` 所在目錄為準。若與範例預設位置不同，將 `SKILL_DIR` 設為該目錄的完整路徑，避免誤用其他副本。以下範例在受審專案內執行。將結果存在專案外的私人目錄，記住路徑供本次對話後續查詢。
 
 ```bash
 SKILL_DIR="${CODEX_REVIEWER_SKILL_DIR:-$HOME/.agents/skills/codex-reviewer}"
