@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Thin compatibility entrypoint for Codex Reviewer v2."""
+"""Thin compatibility entrypoint for Codex Reviewer v3."""
 
 from codex_reviewer.cli import build_parser, main, require_target, run_from_args
 from codex_reviewer.reviewer import (

@@ -1,4 +1,4 @@
-"""Public command-line contract for Codex Reviewer v2."""
+"""Public command-line contract for Codex Reviewer v3."""
 
 from __future__ import annotations
 
@@ -10,25 +10,27 @@ from pathlib import Path
 from typing import Dict, Mapping, Optional, Sequence
 
 from .compat import restrict_file_permissions, configure_console
-from .bounded import BoundedScopeError, build_bounded_packet, load_json_object
+from .bounded import build_bounded_packet, load_json_object
 from .catalog import DEFAULT_PRESET, PRESET_NAMES
 from .diagnostics import DEFAULT_DIAGNOSTIC_TIMEOUT
 from .gate import gate_exit_code
 from .result import error_result
+from .scope import protect_sources
+from .report import (
+    TEMPLATE, html_report, include_source, locate, markdown, partial_report,
+    presentation, recheck_scope,
+)
 from .reviewer import (
     BUNDLED_SCHEMA,
-    DEFAULT_BOUNDED_IDLE_TIMEOUT,
-    DEFAULT_BOUNDED_TIMEOUT,
     DEFAULT_MAX_CHANGED_FILES,
     DEFAULT_MAX_DIFF_LINES,
-    DEFAULT_IDLE_TIMEOUT,
-    DEFAULT_TIMEOUT,
     CodexReviewer,
     run_doctor,
 )
 
 
 REVIEW_TYPES = (
+    "review", "bounded", "native", "recheck", "report", "locate",
     "native-review",
     "structured-review",
     "bounded-review",
@@ -305,6 +307,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--title", help="Native commit review title; valid only with --commit."
     )
+    parser.add_argument("--include-source", action="store_true", help="只在報告附上已核對版本的引用行。")
+    parser.add_argument("--report-html", help="儲存可離線展開和勾選的 HTML 報告。")
+    parser.add_argument("--ui-fragment", help="為支援互動清單的 App 產生內嵌片段。")
+    parser.add_argument("--markdown", action="store_true", help="以繁體中文 Markdown 顯示審查結果。")
+    parser.add_argument("--previous", help="先前 --result-json 的路徑，供 report、locate、recheck 使用。")
+    parser.add_argument("--select", help="指定清單編號，例如 1,3。")
     return parser
 
 
@@ -323,7 +331,7 @@ def _error(mode: str, message: str) -> Dict[str, object]:
 def _validate_output_paths(args: argparse.Namespace) -> Optional[str]:
     output_values = [
         value
-        for value in (args.output, args.last_message_output, args.result_json)
+        for value in (args.output, args.last_message_output, args.result_json, args.report_html, args.ui_fragment)
         if value
     ]
     resolved_outputs = {
@@ -331,14 +339,14 @@ def _validate_output_paths(args: argparse.Namespace) -> Optional[str]:
     }
     if len(resolved_outputs) != len(output_values):
         return (
-            "--output, --last-message-output, and --result-json must use distinct paths"
+            "All output files, including --report-html and --ui-fragment, must use distinct paths"
         )
     for index, left in enumerate(output_values):
         for right in output_values[index + 1 :]:
             try:
                 if os.path.samefile(Path(left).expanduser(), Path(right).expanduser()):
                     return (
-                        "--output, --last-message-output, and --result-json "
+                        "Output files "
                         "must not be hard-link aliases"
                     )
             except OSError:
@@ -347,6 +355,8 @@ def _validate_output_paths(args: argparse.Namespace) -> Optional[str]:
         value
         for value in (
             args.schema_file,
+            args.previous,
+            str(TEMPLATE),
             args.scope_manifest,
             args.bounded_scope,
             args.evidence_json,
@@ -354,7 +364,7 @@ def _validate_output_paths(args: argparse.Namespace) -> Optional[str]:
         )
         if value
     ]
-    if args.review_type in {"bounded-review", "structured-review"} and not args.schema_file:
+    if args.review_type in {"bounded-review", "structured-review", "recheck", "report"} and not args.schema_file:
         input_values.append(str(BUNDLED_SCHEMA))
     resolved_inputs = {
         str(Path(value).expanduser().resolve()) for value in input_values
@@ -379,32 +389,15 @@ def _validate_output_paths(args: argparse.Namespace) -> Optional[str]:
 
 
 def _reviewer(args: argparse.Namespace, preset: str) -> CodexReviewer:
-    bounded = args.review_type == "bounded-review"
-    hard_timeout = args.hard_timeout
-    if hard_timeout is None:
-        hard_timeout = args.timeout
-    if hard_timeout is None:
-        hard_timeout = DEFAULT_BOUNDED_TIMEOUT if bounded else DEFAULT_TIMEOUT
-    idle_timeout = args.idle_timeout
-    if idle_timeout is None:
-        idle_timeout = (
-            DEFAULT_BOUNDED_IDLE_TIMEOUT if bounded else DEFAULT_IDLE_TIMEOUT
-        )
-    max_tool_calls = (
-        0 if bounded and args.max_tool_calls is None else args.max_tool_calls
-    )
-    max_jsonl_bytes = (
-        262144
-        if bounded and args.max_jsonl_bytes is None
-        else args.max_jsonl_bytes
-    )
-    ignore_user_config = bounded or args.ignore_user_config or args.isolated
+    hard_timeout = args.timeout if args.hard_timeout is None else args.hard_timeout
+    ignore_user_config = args.ignore_user_config or args.isolated
     ignore_rules = args.ignore_rules or args.isolated
     review_range = args.review_range
     if not review_range and args.review_type == "diff" and args.target:
         base = args.extra[0] if args.extra else "main"
         review_range = f"{base}..{args.target}"
     return CodexReviewer(
+        extra_outputs=(args.result_json, args.report_html, args.ui_fragment),
         model=args.model,
         json_output=not args.text,
         long_context=args.long_context,
@@ -412,7 +405,7 @@ def _reviewer(args: argparse.Namespace, preset: str) -> CodexReviewer:
         add_dirs=args.add_dirs,
         schema_file=args.schema_file,
         timeout=hard_timeout,
-        idle_timeout=idle_timeout,
+        idle_timeout=args.idle_timeout,
         skip_git_repo_check=args.skip_git_repo_check,
         reasoning_effort=args.reasoning_effort,
         output_file=args.output,
@@ -429,8 +422,8 @@ def _reviewer(args: argparse.Namespace, preset: str) -> CodexReviewer:
         allow_large_diff=args.allow_large_diff,
         max_changed_files=args.max_changed_files,
         max_diff_lines=args.max_diff_lines,
-        max_tool_calls=max_tool_calls,
-        max_jsonl_bytes=max_jsonl_bytes,
+        max_tool_calls=args.max_tool_calls,
+        max_jsonl_bytes=args.max_jsonl_bytes,
         codex_bin=args.codex_bin,
         preset=preset,
         instructions=args.instructions,
@@ -438,62 +431,21 @@ def _reviewer(args: argparse.Namespace, preset: str) -> CodexReviewer:
         strict_config=args.strict_config,
         fast=args.fast,
         dry_run=args.dry_run,
-        minimal_context=True if bounded else args.minimal_context,
+        minimal_context=args.minimal_context,
         update_check=_update_policy(args),
         force_update_check=args.force_update_check,
     )
 
 
-def _validate_bounded_args(args: argparse.Namespace, preset: str) -> Optional[str]:
-    if not args.bounded_scope:
+def _validate_bounded_args(args: argparse.Namespace) -> Optional[str]:
+    if args.review_type == "recheck":
+        if args.bounded_scope:
+            return "recheck 自動採用已選項目，不能再指定 --bounded-scope"
+    elif not args.bounded_scope:
         return "bounded-review requires --bounded-scope"
     if args.target or args.extra:
         return "bounded-review does not accept a target or positional prompt"
-    if preset not in {"standard", "deep"}:
-        return "bounded-review supports only --preset standard or explicit --preset deep"
-    if args.max_tool_calls not in {None, 0}:
-        return "bounded-review enforces --max-tool-calls 0"
     conflicts = []
-    if args.model:
-        conflicts.append("--model")
-    if args.reasoning_effort:
-        conflicts.append("--reasoning-effort")
-    if args.quick:
-        conflicts.append("--quick")
-    if args.instructions:
-        conflicts.append("--instructions")
-    if args.profile:
-        conflicts.append("--profile")
-    if args.schema_file:
-        conflicts.append("--schema")
-    if args.search:
-        conflicts.append("--search")
-    if args.images:
-        conflicts.append("--image")
-    if args.add_dirs:
-        conflicts.append("--add-dir")
-    if args.scope_manifest:
-        conflicts.append("--scope-manifest")
-    if args.review_range:
-        conflicts.append("--review-range")
-    if not args.minimal_context:
-        conflicts.append("--full-context")
-    if args.isolated:
-        conflicts.append("--isolated")
-    if args.fast:
-        conflicts.append("--fast")
-    if args.text:
-        conflicts.append("--text")
-    if args.skip_git_repo_check:
-        conflicts.append("--skip-git-repo-check")
-    if args.persist_session:
-        conflicts.append("--persist-session")
-    if args.long_context:
-        conflicts.append("--long-context")
-    if args.context_window is not None:
-        conflicts.append("--context-window")
-    if args.auto_compact_token_limit is not None:
-        conflicts.append("--auto-compact-token-limit")
     if args.base:
         conflicts.append("--base")
     if args.commit:
@@ -507,10 +459,54 @@ def _validate_bounded_args(args: argparse.Namespace, preset: str) -> Optional[st
     return None
 
 
+def _normalize_mode(args: argparse.Namespace) -> None:
+    if args.review_type == "review":
+        args.review_type = "bounded-review" if args.bounded_scope else "structured-review"
+        if all(value is None for value in (args.bounded_scope, args.base, args.commit)):
+            args.uncommitted = True
+    elif args.review_type in {"native", "bounded"}:
+        args.review_type += "-review"
+
+
 def run_from_args(args: argparse.Namespace) -> Dict[str, object]:
+    _normalize_mode(args)
     output_error = _validate_output_paths(args)
     if output_error:
         return _error(args.review_type, output_error)
+    mode = args.review_type
+    for option, value in (("--commit", args.commit), ("--base", args.base),
+                          ("--bounded-scope", args.bounded_scope), ("--scope-manifest", args.scope_manifest),
+                          ("--review-range", args.review_range)):
+        if value is not None and not value.strip():
+            return _error(mode, f"{option} 不可為空，請指定審查範圍")
+    if args.include_source and not (args.report_html or args.ui_fragment):
+        return _error(mode, "--include-source 需搭配 --report-html 或 --ui-fragment")
+    if mode in {"report", "locate", "recheck"}:
+        if not args.previous or (mode != "report" and not args.select):
+            return _error(mode, "請提供 --previous，定位與複查還需要 --select")
+        if mode in {"report", "locate"}:
+            if (args.target or args.extra or args.enforce_gate or args.result_json or args.schema_file
+                    or args.output or args.last_message_output or args.dry_run or args.bounded_scope
+                    or args.evidence_json or args.base or args.commit or args.uncommitted
+                    or (mode == "report" and args.select)
+                    or (mode == "locate" and (args.report_html or args.ui_fragment or args.markdown))):
+                return _error(mode, "離線報告和定位只讀取既有結果，請移除無關的審查選項")
+            try:
+                prior = load_json_object(args.previous, "previous result")
+                if mode == "locate":
+                    matches = locate(prior, args.select, args.cwd or os.getcwd())
+                    return {"mode": mode, "success": True, "final_result": json.dumps(matches, ensure_ascii=False)}
+                presentation(prior)
+                args.markdown = True
+                return dict(prior)
+            except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
+                return _error(mode, str(exc))
+    elif args.previous or args.select:
+        return _error(mode, "--previous 與 --select 只供 report、locate 或 recheck 使用")
+    if (args.report_html or args.ui_fragment or args.markdown) and (
+        args.schema_file or args.dry_run or args.text or mode not in {"structured-review", "bounded-review", "recheck"}
+    ):
+        return _error(mode, "互動報告需要內建格式和 JSONL 的完整審查")
     if args.review_type != "doctor" and (args.full_diagnostics or args.diagnostic_timeout is not None):
         return _error(args.review_type, "--full-diagnostics and --diagnostic-timeout are doctor-only options")
     if args.diagnostic_timeout is not None and args.diagnostic_timeout <= 0:
@@ -527,7 +523,7 @@ def run_from_args(args: argparse.Namespace) -> Dict[str, object]:
         or args.dry_run or args.schema_file or args.review_type not in {"bounded-review", "structured-review"}
     ):
         return _error(args.review_type, "--enforce-gate 需要正式結構化審查。請使用 review 或 bounded，移除快速、純文字、自訂格式或試跑選項。")
-    if args.review_type != "bounded-review" and (
+    if args.review_type not in {"bounded-review", "recheck"} and (
         args.bounded_scope or args.evidence_json
     ):
         return _error(
@@ -572,32 +568,34 @@ def run_from_args(args: argparse.Namespace) -> Dict[str, object]:
         )
         return result
 
-    if args.review_type == "bounded-review":
-        bounded_error = _validate_bounded_args(args, preset)
+    if args.review_type in {"bounded-review", "recheck"}:
+        bounded_error = _validate_bounded_args(args)
         if bounded_error:
             return _error("bounded", bounded_error)
-        assert args.bounded_scope is not None
         try:
-            scope = load_json_object(args.bounded_scope, "bounded scope")
+            focus = None
+            if mode == "recheck":
+                prior = load_json_object(args.previous, "previous result")
+                try:
+                    protect_sources(prior["scope"], (
+                        args.output, args.last_message_output, args.result_json,
+                        args.report_html, args.ui_fragment,
+                    ))
+                except (ValueError, RuntimeError, OSError) as exc:
+                    return dict(_error(mode, str(exc)), output_conflict=True)
+                scope, focus = recheck_scope(prior, args.select, args.cwd or os.getcwd())
+            else:
+                scope = load_json_object(args.bounded_scope, "bounded scope")
             evidence = (
                 load_json_object(args.evidence_json, "evidence")
                 if args.evidence_json
                 else None
             )
             packet = build_bounded_packet(
-                args.cwd or os.getcwd(), scope, evidence=evidence
+                args.cwd or os.getcwd(), scope, evidence=evidence, recheck=focus
             )
-        except BoundedScopeError as exc:
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             return _error("bounded", str(exc))
-        if not args.allow_large_diff and (
-            packet.metrics["files"] > args.max_changed_files
-            or packet.metrics["lines"] > args.max_diff_lines
-        ):
-            return _error(
-                "bounded",
-                "Bounded packet exceeds the large-review threshold: "
-                f"{packet.metrics['files']} files and {packet.metrics['lines']} lines",
-            )
         return _reviewer(args, preset).bounded_review(packet)
 
     if args.review_type not in {"native-review", "structured-review"}:
@@ -713,12 +711,19 @@ def _public_result_envelope(
 
 
 def _write_result(
-    path_value: str, result: Mapping[str, object], *, include_events: bool = False
+    path_value: str, result: Mapping[str, object], *, include_events: bool = False,
+    exclusive: bool = False,
 ) -> Optional[str]:
+    envelope = _public_result_envelope(result, include_events=include_events)
+    return _write_private(path_value, json.dumps(envelope, ensure_ascii=False, indent=2) + "\n",
+                          exclusive=exclusive)
+
+
+def _write_private(path_value: str, content: str, *, exclusive=False) -> Optional[str]:
     path = Path(path_value).expanduser()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+        flags = os.O_WRONLY | os.O_CREAT | (os.O_EXCL if exclusive else os.O_TRUNC)
         if hasattr(os, "O_NOFOLLOW"):
             flags |= os.O_NOFOLLOW
         descriptor = os.open(path, flags, 0o600)
@@ -726,15 +731,12 @@ def _write_result(
             restrict_file_permissions(descriptor)
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 descriptor = -1
-                envelope = _public_result_envelope(
-                    result, include_events=include_events
-                )
-                handle.write(json.dumps(envelope, ensure_ascii=False, indent=2) + "\n")
+                handle.write(content)
         finally:
             if descriptor >= 0:
                 os.close(descriptor)
     except (OSError, TypeError, ValueError) as exc:
-        return f"Could not write --result-json {path}: {exc}"
+        return f"Could not write {path}: {exc}"
     return None
 
 
@@ -745,26 +747,63 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         args = parser.parse_intermixed_args()
     else:
         args = parser.parse_intermixed_args(list(argv))
+    _normalize_mode(args)
     output_error = _validate_output_paths(args)
     if output_error:
         print(f"Error: {output_error}", file=sys.stderr)
         return 1
     result = run_from_args(args)
-    if args.result_json:
+    if result.get("output_conflict"):
+        print(f"Error: {result['error']}", file=sys.stderr)
+        return 1
+    try:
+        protect_sources(result.get("scope"), (args.result_json, args.report_html, args.ui_fragment))
+    except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:
+        print(f"輸出已停止，{exc}", file=sys.stderr)
+        return 1
+    if args.result_json and args.review_type not in {"report", "locate"}:
+        # An early failure may have no trustworthy source list. Only create a
+        # new receipt in that case, never truncate an existing file or alias.
+        exclusive = (args.review_type in {"recheck", "structured-review", "bounded-review", "native-review"}
+                     and not (result.get("scope") or {}).get("repository"))
         write_error = _write_result(
-            args.result_json, result, include_events=args.include_events
+            args.result_json, result, include_events=args.include_events, exclusive=exclusive
         )
         if write_error:
             print(f"Error: {write_error}", file=sys.stderr)
             return 1
-    if result.get("success"):
+    partial = partial_report(result)
+    if result.get("success") or partial:
         final = (
             result.get("final_result")
             or result.get("summary")
             or result.get("output")
             or ""
         )
-        print(final)
+        if args.markdown or args.report_html or args.ui_fragment:
+            try:
+                view = presentation(result)
+                if args.include_source:
+                    include_source(view, result, args.cwd or os.getcwd())
+                for path, inline in ((args.report_html, False), (args.ui_fragment, True)):
+                    if path:
+                        error = _write_private(path, html_report(view, inline=inline))
+                        if error:
+                            raise ValueError(error)
+                if args.markdown:
+                    final = markdown(view)
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                print(f"報告產生失敗，{exc}", file=sys.stderr)
+                return 1
+        if partial and not (args.markdown or args.report_html or args.ui_fragment):
+            final = markdown(presentation(result))
+        if not partial or args.markdown or not (args.report_html or args.ui_fragment):
+            print(final)
+        if partial:
+            print(f"Error: {result['error']}", file=sys.stderr)
+            return 1
+        if result.get("evidence_gaps"):
+            print(f"審查判定 {result['gate_status']}，證據缺口 " + "、".join(result["evidence_gaps"]), file=sys.stderr)
         if not args.enforce_gate:
             return 0
         return gate_exit_code(result.get("gate_status"))

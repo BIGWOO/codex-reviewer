@@ -1,0 +1,301 @@
+<div id="cr-inspection" class="viz-dotted-background" lang="zh-Hant">
+  <section class="cr-board" aria-label="Codex Reviewer 審查清單">
+    <header class="cr-top">
+      <div class="cr-meta"><span>Codex Reviewer</span><code></code><span class="cr-mode"></span></div>
+      <div class="cr-overview"><h2></h2><span class="cr-hint"></span></div>
+      <div class="cr-advice"></div>
+      <details class="cr-coverage" hidden><summary class="cursor-interaction">查看限定範圍</summary></details>
+      <div class="cr-outcomes"></div>
+      <div class="cr-gaps"></div>
+    </header>
+    <div class="cr-body"></div>
+    <footer class="cr-bottom">
+      <label class="cr-all cursor-interaction"><input type="checkbox" class="cursor-interaction">全選</label>
+      <span class="cr-count" aria-live="polite">已選 0 項</span>
+      <button type="button" class="cursor-interaction cr-combine primary" disabled>預覽要修的項目</button>
+    </footer>
+    <section class="cr-draft" aria-label="交辦草稿" hidden>
+      <div class="cr-dhead"><strong></strong><button type="button" class="cursor-interaction cr-back">返回清單</button></div>
+      <div class="cr-letter" aria-live="polite"></div>
+      <span class="cr-hint cr-note" aria-live="polite"></span>
+      <button type="button" class="cr-send primary cursor-interaction" hidden>請主代理修正</button>
+    </section>
+    <template>
+      <article>
+        <div class="cr-line">
+          <label class="cr-check cursor-interaction"><input type="checkbox" class="cursor-interaction"></label>
+          <button type="button" class="cr-toggle cursor-interaction" aria-expanded="false">
+            <span class="cr-summary"></span>
+            <span class="cr-level"></span>
+            <span class="cr-arrow" aria-hidden="true">›</span>
+          </button>
+        </div>
+        <div class="cr-detail" hidden>
+          <div class="cr-impact"></div>
+          <div class="cr-recommendation"><strong>我建議</strong><span></span></div>
+          <div class="cr-example" hidden></div>
+          <div class="cr-actions">
+            <button type="button" class="cr-tell cursor-interaction" aria-expanded="false">舉個例子</button>
+            <button type="button" class="cr-source cursor-interaction" aria-expanded="false"><span>看證據</span></button>
+            <button type="button" class="cr-single cursor-interaction">預覽單項修正</button>
+          </div>
+          <div class="cr-code" hidden><div class="cr-evidence"></div><div class="cr-fileline"></div><pre hidden></pre>
+            <div class="cr-test"></div>
+            <button type="button" class="cr-open cursor-interaction" hidden>請主代理核對並開啟原始檔</button></div>
+        </div>
+      </article>
+    </template>
+  </section>
+</div>
+<style>
+#cr-inspection{padding:16px 10px;container-type:inline-size}
+#cr-inspection .cr-board{
+  --paper:light-dark(#fff,#202020);--ink:light-dark(#202123,#efefef);--dim:light-dark(#65666b,#b4b5ba);
+  --line:light-dark(#e5e5e7,#404145);--soft:light-dark(#f6f7f8,#2d2e30);--fill:light-dark(#eeeeef,#3a3a3c);
+  --alert:light-dark(#b53a2d,#ff9c8c);--focus:light-dark(#1769c9,#8abfff);
+  background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:15px;
+  font:400 14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei",sans-serif;
+  box-shadow:0 3px 14px light-dark(#10131a08,#0002);overflow-wrap:anywhere;
+}
+#cr-inspection *{box-sizing:border-box}
+#cr-inspection [hidden]{display:none!important}
+#cr-inspection :is(h2,pre){margin:0}
+#cr-inspection :is(button,label){font:inherit;color:inherit}
+#cr-inspection button{background:transparent;border:0;border-radius:8px;padding:7px 11px;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-align:left}
+#cr-inspection button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+#cr-inspection button:enabled:hover{background:var(--fill)}
+#cr-inspection button.primary{background:var(--ink);color:var(--paper);font-weight:500}
+#cr-inspection button.primary:enabled:hover{background:var(--ink);opacity:.84}
+#cr-inspection button:disabled{opacity:.4;cursor:default}
+#cr-inspection .cr-top{padding:15px 18px 13px;border-bottom:1px solid var(--line)}
+#cr-inspection :is(.cr-meta,.cr-overview,.cr-actions,.cr-bottom,.cr-dhead,.cr-all,.cr-line,.cr-file){display:flex;align-items:center}
+#cr-inspection :is(.cr-meta,.cr-overview,.cr-bottom,.cr-actions,.cr-dhead){flex-wrap:wrap;gap:9px}
+#cr-inspection .cr-meta{color:var(--dim);font-size:12px;padding-right:60px;gap:8px}
+#cr-inspection code{font:400 12px ui-monospace,monospace;color:var(--dim);background:var(--soft);padding:1px 5px;border-radius:4px}
+#cr-inspection .cr-overview{margin-top:6px;gap:12px}
+#cr-inspection h2{font-size:17px;font-weight:600;color:inherit;letter-spacing:0}
+#cr-inspection .cr-hint,#cr-inspection .cr-count{font-size:13px;color:var(--dim)}
+#cr-inspection .cr-risk,#cr-inspection .cr-level{font-size:13px;color:var(--dim);white-space:nowrap}
+#cr-inspection .cr-risk,#cr-inspection .cr-level.major{color:var(--alert);font-weight:500}
+#cr-inspection .cr-body{padding:0 8px 9px}
+#cr-inspection .cr-file{font:500 13px ui-monospace,SFMono-Regular,Menlo,monospace;gap:7px;color:var(--dim);padding:13px 10px 4px}
+#cr-inspection .cr-file:not(:first-child){border-top:1px solid var(--line);margin-top:5px}
+#cr-inspection .cr-file{overflow-wrap:anywhere}
+#cr-inspection .cr-coverage,#cr-inspection .cr-outcomes>div{margin-top:8px}
+#cr-inspection .cr-gaps:not(:empty){margin-top:9px;color:var(--dim)}
+#cr-inspection .cr-open{color:var(--focus)}
+#cr-inspection .cr-send{margin-left:6px}
+#cr-inspection .cr-test{margin-top:6px}
+#cr-inspection .cr-check{width:36px;align-self:stretch;display:flex;align-items:center;justify-content:center;flex:none}
+#cr-inspection input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);margin:0;flex:none}
+#cr-inspection .cr-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 17px;gap:10px;flex:1;padding:9px 8px 9px 3px;min-width:0}
+#cr-inspection .cr-toggle[aria-expanded=true] .cr-summary{font-weight:600}
+#cr-inspection .cr-advice{margin-top:6px}
+#cr-inspection .cr-summary{display:flex;min-width:0;gap:6px;align-items:baseline}
+#cr-inspection .cr-impact{color:var(--ink)}
+#cr-inspection .cr-example{border-left:2px solid var(--focus);margin:10px 0;padding:2px 12px;color:var(--ink)}
+#cr-inspection .cr-arrow{color:var(--dim);font-size:20px;text-align:center;line-height:1}
+#cr-inspection .cr-toggle[aria-expanded=true] .cr-arrow{transform:rotate(90deg)}
+#cr-inspection .cr-detail{padding:0 12px 10px 39px}
+#cr-inspection .cr-evidence{margin-bottom:12px}
+#cr-inspection .cr-recommendation{margin:7px 0 9px}
+#cr-inspection strong{font-weight:600;margin-right:8px}
+#cr-inspection .cr-actions{gap:3px}
+#cr-inspection .cr-actions button{font-size:13px}
+#cr-inspection .cr-tell,#cr-inspection .cr-source{color:var(--focus);padding:7px 9px}
+#cr-inspection .cr-single{background:var(--soft);margin-left:auto}
+#cr-inspection .cr-code{padding:11px 12px;background:var(--soft);border-radius:9px;margin-top:9px}
+#cr-inspection .cr-fileline{font-size:12px;color:var(--dim);margin-bottom:6px}
+#cr-inspection pre{background:none;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;font:400 12px/1.65 ui-monospace,Menlo,monospace;padding:0;color:var(--ink)}
+#cr-inspection .cr-bottom{padding:11px 17px;border-top:1px solid var(--line)}
+#cr-inspection .cr-all{gap:9px}
+#cr-inspection .cr-count{margin-right:auto}
+#cr-inspection .cr-draft{border-top:1px solid var(--line);padding:11px 18px 16px}
+#cr-inspection .cr-dhead{justify-content:space-between}
+#cr-inspection .cr-back{background:var(--soft);font-size:13px}
+#cr-inspection .cr-letter{background:var(--soft);border-radius:10px;padding:12px;margin:10px 0;white-space:pre-wrap;user-select:text}
+#cr-inspection .cr-letter p{margin:0 0 6px}
+#cr-inspection .cr-letter p:last-child{margin:0}
+#cr-inspection .cr-id{color:var(--dim);white-space:nowrap;font:400 13px ui-monospace,monospace}
+@container(max-width:460px){
+ #cr-inspection .cr-detail{padding:0 7px 8px 10px}
+ #cr-inspection .cr-meta{padding-right:0}
+ #cr-inspection .cr-toggle{grid-template-columns:minmax(0,1fr) auto 16px;gap:5px}
+ #cr-inspection .cr-overview{gap:8px}
+ #cr-inspection .cr-bottom{padding:10px 12px}
+ #cr-inspection .cr-combine{flex:1 1 auto}
+}
+@media(pointer:coarse){#cr-inspection :is(button,.cr-check,.cr-all){min-height:44px}#cr-inspection .cr-check{width:44px}}
+</style>
+<script>
+(()=>{
+const root=document.getElementById('cr-inspection');
+const get=s=>root.querySelector(s);
+const report=__REPORT_DATA__;
+const data=report.items;
+const host=__INLINE__ ? window.openai : null;
+const canSend=typeof host?.sendFollowUpMessage==='function';
+get('.cr-meta code').textContent=report.scope;
+get('.cr-mode').textContent=report.model+' · '+report.effort;
+get('h2').textContent=report.status;
+get('.cr-overview span').textContent=(Number.isInteger(report.files)?report.files+' 個檔案 · ':'')+data.length+' 項發現';
+get('.cr-advice').textContent=report.summary;
+for(const file of report.coverage||[]){
+ const section=get('.cr-coverage');
+ const line=document.createElement('div');line.textContent=file;
+ section.hidden=false;section.append(line);
+}
+for(const outcome of report.outcomes||[]){
+ const line=document.createElement('div');line.textContent=outcome;
+ get('.cr-outcomes').append(line);
+}
+for(const gap of report.gaps){
+ const line=document.createElement('div');
+ line.textContent='還缺的證據　'+gap;
+ get('.cr-gaps').append(line);
+}
+const container=get('.cr-body'), all=get('.cr-all input'), batch=get('.cr-combine'), draft=get('.cr-draft'), letter=get('.cr-letter');
+const rows=[],details=get('template');
+let last='',draftKeys=[],sending=false;
+const compact=window.matchMedia('(max-width: 460px)');
+const controls=get('.cr-bottom');
+const send=get('.cr-send'),note=get('.cr-note');
+controls.hidden=data.length===0;
+function placeActions(){
+ if(compact.matches){
+   container.before(controls,draft);
+   rows.filter(r=>!r.body.hidden).slice(1).forEach(r=>expand(r,false));
+ }
+ else container.after(controls,draft);
+}
+placeActions();
+compact.addEventListener('change',placeActions);
+const chosen=()=>rows.filter(r=>r.box.checked).map(r=>r.d.id);
+const visible=()=>rows.filter(r=>!r.body.hidden).map(r=>r.d.id);
+function save(){
+ const api=host;
+ if(typeof api?.setWidgetState==='function')api.setWidgetState({modelContent:{preview:true,revision:report.key},privateContent:{expanded:visible(),sources:rows.filter(r=>!r.code.hidden).map(r=>r.d.id),examples:rows.filter(r=>!r.ex.hidden).map(r=>r.d.id)}}).catch(()=>{});
+}
+function refresh(){
+ const n=chosen().length;
+ all.checked=n>0&&n===data.length;all.indeterminate=n>0&&n<data.length;
+ batch.disabled=n===0;
+ get('.cr-count').textContent='已選 '+n+' 項';
+}
+function hideDraft(){draft.hidden=true;draftKeys=[]}
+function requestFor(keys){
+ return '請核對審查 '+report.key+' 的原始結果與目前版本，只修第 '+keys.map(k=>k.slice(1)).join('、')+
+ ' 項。修正後逐項驗證並回報。保留其他變更，不建立分支、不提交、不推送、不部署。';
+}
+function draftFor(keys){
+ if(sending)return;
+ draftKeys=keys.slice();
+ const set=data.filter(d=>draftKeys.includes(d.id));
+ get('.cr-dhead strong').textContent='交辦草稿 · '+set.length+' 項';
+ letter.replaceChildren();
+ function line(t){const p=document.createElement('p');p.textContent=t;letter.append(p)}
+ set.forEach(d=>{
+   line(d.id.slice(1)+'. '+d.name+'（'+d.file+' 第 '+d.line+' 行）');
+   line('預期改變　'+d.fix);
+   line('驗證方式　'+d.check);
+ });
+ line(requestFor(keys));
+ note.textContent=canSend?'尚未送出。請核對範圍後再交辦。':'僅供預覽。將最後一段貼回原對話，才會交辦修正。';
+ send.hidden=!canSend;
+ draft.hidden=false;
+}
+send.onclick=async()=>{
+ if(!canSend||sending||!draftKeys.length)return;
+ sending=true;
+ send.disabled=true;
+ const keys=draftKeys.slice();
+ try{
+   await host.sendFollowUpMessage({title:'只交辦這 '+keys.length+' 項修正',prompt:requestFor(keys)});
+   if(keys.join()===draftKeys.join()){
+     note.textContent='請在對話中查看交辦狀態和驗證結果。';
+     send.hidden=true;
+   }
+ }catch{
+   note.textContent='未確認送出。請先查看對話，避免重複交辦。';
+ }finally{sending=false;send.disabled=false}
+};
+function expand(r,b){r.body.hidden=!b;r.toggle.setAttribute('aria-expanded',String(b))}
+function source(r,b){
+ r.code.hidden=!b;
+ r.src.setAttribute('aria-expanded',String(b));
+ r.src.querySelector('span').textContent=b?'收起證據':'看證據';
+}
+function example(r,b){
+ r.ex.hidden=!b;r.tell.setAttribute('aria-expanded',String(b));r.tell.textContent=b?'收起例子':'舉個例子';
+}
+data.forEach((d,i)=>{
+ if(d.file!==last){
+  const label=document.createElement('div');
+  label.className='cr-file';
+  label.textContent=d.file;container.append(label);last=d.file;
+ }
+ const node=details.content.firstElementChild.cloneNode(true),q=s=>node.querySelector(s);
+ const r={d,node,box:q('input'),toggle:q('.cr-toggle'),body:q('.cr-detail'),src:q('.cr-source'),code:q('.cr-code')};
+ r.box.setAttribute('aria-label','選取 '+d.name);
+ const id=document.createElement('span');id.className='cr-id';id.textContent=d.id.slice(1)+'.';
+ q('.cr-summary').append(id,document.createTextNode(d.name));
+ q('.cr-level').textContent=d.level;
+ q('.cr-level').classList.toggle('major',d.priority<=1);
+ q('.cr-evidence').textContent=d.evidence;
+ q('.cr-impact').textContent=d.impact;
+ r.ex=q('.cr-example');r.tell=q('.cr-tell');r.ex.textContent='假設情境　'+d.example;
+ r.ex.id='cr-example-'+d.id;r.tell.setAttribute('aria-controls',r.ex.id);
+ r.tell.onclick=()=>{example(r,r.ex.hidden);save()};
+ q('.cr-recommendation span').textContent=d.fix;
+ q('.cr-fileline').textContent=d.file+' · 第 '+d.line+(d.end!==d.line?'–'+d.end:'')+' 行 · '+d.revision;
+ q('.cr-test').textContent='如何驗證　'+d.check;
+ if(d.code){q('pre').hidden=false;q('pre').textContent=d.code}
+ const open=q('.cr-open');
+ open.hidden=!canSend;
+ open.onclick=async()=>{
+   open.disabled=true;
+   try{
+     await host.sendFollowUpMessage({title:'核對原始檔位置',prompt:'請核對審查 '+report.key+' 第 '+d.id.slice(1)+' 項的版本，定位並開啟對應程式碼。只查看，不修改。'});
+   }catch{open.textContent='未確認送出，請查看對話'}
+   finally{open.disabled=false}
+ };
+ r.body.id='cr-detail-'+d.id;r.toggle.setAttribute('aria-controls',r.body.id);
+ r.code.id='cr-code-'+d.id;r.src.setAttribute('aria-controls',r.code.id);
+ r.toggle.onclick=()=>{
+   const opening=r.body.hidden;
+   if(compact.matches&&opening){
+     hideDraft();
+     rows.forEach(item=>{if(item!==r)expand(item,false)});
+   }
+   expand(r,opening);
+   if(compact.matches&&opening)r.toggle.scrollIntoView({block:'nearest'});
+   save();
+ };
+ r.src.onclick=()=>{source(r,r.code.hidden);save()};
+ r.box.onchange=()=>{hideDraft();refresh();save()};
+ q('.cr-single').onclick=()=>{draftFor([d.id]);draft.querySelector('button').focus({preventScroll:true});draft.scrollIntoView({block:'nearest'})};
+ container.append(node);rows.push(r);
+ expand(r,i===0);source(r,false);
+});
+all.onchange=()=>{rows.forEach(r=>r.box.checked=all.checked);hideDraft();refresh();save()};
+batch.onclick=()=>{draftFor(chosen());draft.scrollIntoView({block:'nearest'})};
+get('.cr-back').onclick=()=>{hideDraft();if(!batch.disabled)batch.focus({preventScroll:true})};
+function restore(s){
+ if(s?.modelContent?.revision!==report.key||s.modelContent.preview!==true)return;
+ const state=s.privateContent||{};
+ let keptOpen=false;
+ rows.forEach(r=>{
+
+   if(Array.isArray(state.expanded)){
+     const open=state.expanded.includes(r.d.id)&&(!compact.matches||!keptOpen);
+     expand(r,open);if(open)keptOpen=true;
+   }
+   if(Array.isArray(state.sources))source(r,state.sources.includes(r.d.id));
+   if(Array.isArray(state.examples))example(r,state.examples.includes(r.d.id));
+ });refresh();
+}
+restore(host?.widgetState);
+if(host)window.addEventListener('openai:set_globals',e=>restore(e.detail?.globals?.widgetState));
+refresh();
+})();
+</script>
