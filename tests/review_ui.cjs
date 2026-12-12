@@ -1,9 +1,16 @@
 // Run after python3 -m tests.demo <dir>. Playwright is only needed for this test.
-const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+
+// Avoid silently picking up a different project's Playwright via NODE_PATH.
+const localPlaywright = path.join(__dirname, 'node_modules', 'playwright');
+if (!fs.existsSync(path.join(localPlaywright, 'package.json'))) {
+  console.error('找不到本專案的 Playwright，請在專案根目錄執行 npm --prefix tests ci。');
+  process.exit(1);
+}
+const { chromium } = require(localPlaywright);
 
 const dir = path.resolve(process.argv[2]);
 const screenshots = process.argv[3];

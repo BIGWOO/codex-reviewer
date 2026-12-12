@@ -1,0 +1,11 @@
+{
+  "name": "codex-reviewer-ui-tests",
+  "private": true,
+  "scripts": {
+    "install-browser": "playwright install chromium",
+    "test": "node review_ui.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
+}
