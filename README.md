@@ -1,13 +1,12 @@
 <div align="center">
 
-<img src="assets/codex-reviewer-cover.png" alt="Codex Reviewer — A second opinion for your code. Read-only, evidence-first, scope-bound code review." width="100%" />
+<img src="assets/codex-reviewer-cover.png" alt="Codex Reviewer v3 · GPT-6.3 Astra · Recheck findings 1 and 3" width="100%" />
 
 # Codex Reviewer
 
-### A second opinion for your code.
+**Understand the bug. Choose what to fix. Verify each change.**
 
-An independent, read-only Codex CLI review of your changes.<br />
-**Clear scope. Actionable findings. Results you can hand off.**
+Independent, read-only code review with the Codex CLI. Use the standalone CLI for everyday reviews without Node.js or npm.
 
 [![Release](https://img.shields.io/github/v/release/BIGWOO/codex-reviewer?style=flat-square&color=79C9AD&label=release)](https://github.com/BIGWOO/codex-reviewer/releases)
 [![Tests](https://img.shields.io/github/actions/workflow/status/BIGWOO/codex-reviewer/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/BIGWOO/codex-reviewer/actions/workflows/test.yml)
@@ -15,62 +14,66 @@ An independent, read-only Codex CLI review of your changes.<br />
 ![Codex CLI 0.177.3+](https://img.shields.io/badge/Codex_CLI-0.177.3%2B-343B43?style=flat-square)
 
 **English** · [繁體中文](README.zh-TW.md)<br />
-[Why install?](#why-install) · [Install](#install) · [Quick start](#quick-start) · [Presets](#presets) · [Documentation](#documentation)
+[Screenshots](#walkthrough) · [Try the demo](#demo) · [Install](#install) · [Quick start](#quick-start) · [Presets](#presets) · [Documentation](#documentation)
 
 </div>
 
----
+<a id="walkthrough"></a>
 
-## Give your changes a second look
+## 1. See how a single purchase earns double rewards
 
-After your main agent finishes an implementation, let a separate Codex CLI process review it. The reviewer returns findings and evidence; your main agent verifies them and acts within your authorization.
+A payment provider retries a notification. The customer paid once, but the rewards balance jumps by 100 dollars instead of 50. That's what “the callback isn't idempotent” means for the person checking their balance.
 
-Review uncommitted changes, a branch diff, a single commit, or specific files and code ranges before you ship.
+Codex Reviewer uses `gpt-6.3-astra` to review changes in a separate CLI process. Start with the most important finding, then expand an example, inspect the source line, and see how to test the fix.
 
-| What you need | What the skill provides |
-|---|---|
-| **Keep the working tree intact** | Read-only review; no commits, pushes, merges, or deployments |
-| **Get actionable feedback** | Concrete triggers, impact, file/line evidence, and a minimal fix |
-| **Stay within scope** | Explicit review targets; bounded mode accepts only a prepared packet and prohibits tools |
-| **Keep a usable record** | Structured findings, a JSON result envelope, and quality-gate status |
+*These screenshots show the actual Traditional Chinese report UI. The sample store uses simulated review and recheck responses.*
 
-> A second opinion still needs verification. No findings does not mean tests have passed.
+![Light report showing the duplicate reward, the triggering line in rewards.py, and how to test it](assets/review-findings.png)
+
+## 2. Pick the fixes you want
+
+Select findings **1 and 3** to address duplicate credits and a premature “credited” message. Preview the proposed changes and checks. Finding 2, about cancelled orders, stays on the list. Selecting a checkbox never edits a file.
+
+![Dark report with findings 1 and 3 selected and a draft showing the expected change and verification for each](assets/review-handoff.png)
+
+In a supported app, you can send the draft to your agent. Offline, you can explore the same report and preview the request. In plain chat, say “Fix only 1 and 3.” The agent checks the file version before editing. A request to fix code does not authorize a commit, push, or deployment.
+
+## 3. Recheck the same finding numbers
+
+The follow-up shows **R1** and **R3** as fixed. The customer gets one reward, and the receipt shows “processing” until the credit lands. Zero new findings applies only to this recheck. The cancelled-order issue still needs attention.
+
+![Recheck preserving R1 and R3, with a reminder about the remaining issue and a short note celebrating the fix](assets/review-recheck.png)
+
+A clean review or successful recheck with sufficient evidence can include a short note about what improved. Reopening the report keeps the same note without another model call.
+
+If one location cannot be verified, the report keeps the other findings and their original numbers. You can still read them, but the review cannot pass the gate.
+
+<a id="demo"></a>
+
+## Try it locally without signing in
+
+In this repository, run the following with Python 3.10+ and Git. Open both paths in a browser to compare the interactive report and the sample recheck. The demo makes no model calls.
+
+```bash
+OUT="$(mktemp -d)"
+python3 -m tests.demo "$OUT"
+printf '%s\n' "$OUT/demo.html" "$OUT/recheck.html"
+```
 
 <a id="why-install"></a>
 
-## Why install if Codex already reviews code?
+<details>
+<summary><strong>How does this fit with the official Codex review?</strong></summary>
 
-**For an occasional diff review, the official `/review` is a good starting point.** Install this skill when you want repeatable rules for scope, models, output, and failure handling across reviews.
+This community project wraps the [official CLI](https://learn.chatgpt.com/docs/codex/cli). It adds numbered findings, offline reports, scope and evidence checks, and a formal gate for automation. Native mode keeps the built-in review criteria. Installing the skill does not enable automatic GitHub reviews.
 
-| Workflow | Without this skill | With Codex Reviewer |
-|---|---|---|
-| One-off review | Use official `/review` or `codex review` directly | Invoke `$codex-reviewer`; your agent chooses the appropriate mode |
-| Consistent review policy | Maintain your own prompts, configuration, or scripts | Shared criteria, presets, and preflight checks are packaged together |
-| Only selected code and test evidence | Prepare and constrain the input yourself | Bounded packets validate scope and evidence, with a zero-tool policy |
-| Results for automation | Build output parsing and failure handling | Result envelopes, gate states, and `--enforce-gate` exit codes |
-| Execution lifecycle | Manage overlapping runs, timeouts, and cancellation | Shared repository locks, process cleanup, and terminal-event validation |
+Reviews use your configured model service and account allowance. Read-only access protects the working tree. The code you submit still goes to the model service, and a review cannot replace tests.
 
-Installing adds a local Python helper and a CLI compatibility requirement to maintain. Reviews still use your configured Codex service and its usage allowance. **Read-only refers to workspace permissions; it does not mean code stays off the model service.** Installation does not guarantee more bugs found, lower usage, or a replacement for tests.
-
-## How is it different from official Codex?
-
-**This is a community-maintained wrapper around the official Codex CLI, not an OpenAI product.** Official review already provides a separate review pass and prioritized findings. This skill packages additional workflow constraints and result checks around those capabilities.
-
-| Area | Official Codex | What this skill packages |
-|---|---|---|
-| Code review | CLI `/review` handles uncommitted changes, commits, base branches, and custom instructions | A consistent entry point and mode selection; native mode keeps the official review rubric |
-| Read-only controls | Official review preserves the working tree; the CLI provides sandbox and configuration controls | Explicit read-only and ephemeral settings, disabled hooks, and no delegation in ordinary reviews |
-| Structured output | `codex exec --output-schema` supports a specified response format | A bundled findings schema, result envelope, local validation, and quality-gate evaluation |
-| Precise input | Git review targets and prompt-defined scope | Validated code/range/diff packets with evidence and no child tools in bounded mode |
-| GitHub PR reviews | Official integration supports `@codex review` and automatic reviews | Local and main-agent workflows; installing this skill does not enable a PR bot |
-
-**Choose official review for a quick check. Choose this skill for a review workflow you want to repeat and hand off.** You can build similar workflows with the official CLI yourself; this repository saves you from maintaining that wrapper.
-
-Sources: [Official CLI documentation](https://learn.chatgpt.com/docs/codex/cli), [official structured-review example](https://github.com/openai/openai-cookbook/blob/main/examples/codex/build_code_review_with_codex_sdk.md), and [official GitHub integration](https://learn.chatgpt.com/docs/third-party/github). Implementation details here target CLI `0.177.3`; see the [compatibility reference](references/codex_cli_reference.md) (Traditional Chinese).
+</details>
 
 <a id="install"></a>
 
-## 01 / Install
+## Install
 
 You need **Python 3.10+, Git, stable Codex CLI 0.177.3+**, and a signed-in account with access to `gpt-6.3-astra`.
 
@@ -115,7 +118,7 @@ For Windows paths and process management, see the [user guide](references/usage-
 
 <a id="quick-start"></a>
 
-## 02 / Run your first review
+## Run your first review
 
 ### In Codex, say what you want reviewed
 
@@ -140,22 +143,28 @@ The skill selects a suitable mode such as bounded or structured review. Shared c
 
 ### In your terminal, save the result
 
+Run this from the project you want to review. Save the report outside that project so the next review doesn't include it.
+
 ```bash
-SKILL_DIR="$HOME/.agents/skills/codex-reviewer"
-python3 "$SKILL_DIR/scripts/codex_review.py" structured-review \
-  --cd /path/to/your/repo \
-  --uncommitted \
-  --preset standard \
-  --result-json /tmp/codex-review-result.json
+REVIEW="$HOME/.agents/skills/codex-reviewer/scripts/codex_review.py"
+OUT="$(mktemp -d)"
+python3 "$REVIEW" review --markdown \
+  --result-json "$OUT/result.json" --report-html "$OUT/review.html"
 ```
 
-Replace `/path/to/your/repo` with your project path. For a branch review, replace `--uncommitted` with `--base main`; for a single commit, use `--commit <SHA>`.
+The default covers staged, unstaged, and untracked changes. Use `--base main` for a branch diff or `--commit HEAD` for one commit. Add `--dry-run --no-update-check` to preview the command without running a model review.
 
-> Preview the command first: add `--dry-run --no-update-check`. No model review is run.
+| Task | Arguments after `python3 "$REVIEW"` |
+|---|---|
+| Rebuild a saved report offline | `report --previous "$OUT/result.json" --report-html "$OUT/review.html"` |
+| Check the original locations | `locate --previous "$OUT/result.json" --select 1,3` |
+| Recheck selected files after editing, before committing | `recheck --previous "$OUT/result.json" --select 1,3 --result-json "$OUT/recheck.json" --markdown` |
+
+Source excerpts are opt-in with `--include-source`. Check filenames, evidence, and code before sharing a report. A recheck includes the uncommitted changes in the selected files. It preserves the original verdict and cannot clear the full review gate.
 
 <a id="presets"></a>
 
-## 03 / Pick the review depth
+## Pick the review depth
 
 **Start with `standard`.** Use `deep` for complex or high-value changes and `quick` for initial triage.
 
@@ -181,7 +190,7 @@ The helper first tries to refresh the catalog. A bundled catalog may be used wit
 
 <a id="modes"></a>
 
-## 04 / Choose the right mode
+## Choose the right mode
 
 | Goal | Mode |
 |---|---|
@@ -242,6 +251,8 @@ Scope and evidence use strict validation; bounded mode enforces zero tools. See 
 
 </details>
 
+<a id="gate"></a>
+
 ## Read the result, then verify it
 
 A finding should explain its trigger, impact, and minimal code evidence. Your main agent verifies it and either fixes it within your authorization or records why it was not adopted.
@@ -259,7 +270,7 @@ Keep the original reviewer result. Declining a finding does not turn a `blocked`
 
 ## Documentation
 
-The landing page and release notes are available in English. The detailed operational references currently use Traditional Chinese.
+The detailed guides are in Traditional Chinese. Only developers running browser tests or refreshing the screenshots need [the local Playwright setup](README.zh-TW.md#開發者選用的介面測試).
 
 | Document | What you will find |
 |---|---|
@@ -294,8 +305,6 @@ See the [validation history](references/usage-guide.md#相容性與保護措施)
 ---
 
 <div align="center">
-
-**Before your next handoff, get a second opinion backed by evidence.**
 
 [Install Codex Reviewer](#install) · [Report an issue](https://github.com/BIGWOO/codex-reviewer/issues) · [繁體中文](README.zh-TW.md)
 

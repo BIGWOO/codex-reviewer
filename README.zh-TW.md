@@ -1,13 +1,12 @@
 <div align="center">
 
-<img src="assets/codex-reviewer-cover.png" alt="Codex Reviewer — A second opinion for your code. 獨立、唯讀、以證據為本的程式碼審查" width="100%" />
+<img src="assets/codex-reviewer-cover.png" alt="Codex Reviewer v3 · GPT-6.3 Astra · 選取第 1、3 項進行複查" width="100%" />
 
 # Codex Reviewer
 
-### 寫完程式，再多一雙眼睛。
+**看懂問題，選擇要修的項目，再逐項驗證。**
 
-讓獨立的 Codex CLI 審查你的變更，找出有證據、能修正的問題。<br />
-**唯讀審查 · 明確範圍 · 可保存的審查結果**
+獨立、唯讀的程式碼審查。使用 Codex CLI 獨立版，日常審查和複查都不需要 npm。
 
 [![Release](https://img.shields.io/github/v/release/BIGWOO/codex-reviewer?style=flat-square&color=79C9AD&label=release)](https://github.com/BIGWOO/codex-reviewer/releases)
 [![Tests](https://img.shields.io/github/actions/workflow/status/BIGWOO/codex-reviewer/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/BIGWOO/codex-reviewer/actions/workflows/test.yml)
@@ -16,37 +15,41 @@
 
 [English](README.md) · **繁體中文**<br />
 
-[開始使用](#quick-start) · [先試介面](#demo) · [限定範圍](#bounded-review-contract) · [正式審查](#gate) · [詳細用法](references/operation-details.md) · [完整使用手冊](references/usage-guide.md)
+[看實際畫面](#why-install) · [試用示範](#demo) · [開始使用](#quick-start) · [審查強度](#presets) · [限定範圍](#bounded-review-contract) · [正式審查](#gate) · [使用手冊](references/usage-guide.md)
 
 </div>
 
 <a id="why-install"></a>
 
-**讓你看懂哪裡會出錯，再決定要修哪幾項。**
+## 1. 先看懂一筆 50 元的回饋怎麼變成 100 元
 
-「付款回呼缺少冪等性」到底有多嚴重？換成「會員只消費一次，卻可能領到兩次回饋金」，你就知道為什麼值得先修。展開看例子，還能看見一筆 50 元的回饋怎麼變成 100 元。
+「付款回呼缺少冪等性」會影響誰？如果付款平台重送一次通知，會員只消費一次，卻可能領到兩次回饋金。
 
-Codex Reviewer 透過獨立、唯讀的 Codex CLI，固定用 `gpt-6.3-astra` 審查變更。先給建議，再按檔案列出問題。每項都有具體情境、影響、修法和驗證方式。想追根究柢，再打開證據看對應版本與程式碼。
+Codex Reviewer 用 `gpt-6.3-astra` 審查變更，先說最值得處理的問題，再按檔案列出發現。展開「舉個例子」看觸發情境，點「看證據」核對程式碼和驗證方式。
+
+*以下三張圖都取自實際的離線報告。購物回饋是示範資料，審查和複查使用預先寫好的模擬回覆。*
 
 ![亮色審查清單。展開第一項，查看重複入帳的情境、原因、原始碼與驗證方式](assets/review-findings.png)
 
-*兩張圖都由新版離線報告實際截取。購物回饋是示範資料，使用預先撰寫的審查結果。*
+## 2. 勾選第 1、3 項，先看修正計畫
 
-## 只修你選的問題
-
-如果這次想先處理重複入帳和畫面顯示，勾選第 1、3 項。預覽會列出預期改變和驗證方式，第 2 項留在清單裡。想再想想，按「返回清單」就好。勾選和預覽都不會改動程式。
+這次先處理重複入帳和收據顯示。勾選後，交辦草稿會列出每項要改什麼、如何驗證。第 2 項的取消訂單問題留在原清單裡。按「返回清單」還能重選，預覽不會修改程式。
 
 ![深色審查清單。只勾選第 1、3 項，交辦草稿逐項列出改動和驗證方式](assets/review-handoff.png)
 
 在支援互動清單和後續訊息的 App，可以請主代理開啟原始檔，或在看過草稿後交辦修正。離線 HTML 可直接展開、選取和預覽。純文字對話也能回覆「只修第 1、3 項」。三種呈現共用同一套編號。
 
-**修正前會核對版本。** 檔案已變動時，工具會停下來提醒主代理先看差異。修正後可以只複查選中項目，保留第一次審查的結論。交辦修正不包含提交、推送或部署。
+修正前會核對檔案版本。內容有變動時，主代理會先確認差異。交辦修正不包含提交、推送或部署。
 
-**一項位置寫錯，其他問題照樣看得到。** 例如 15 項發現中有一筆路徑錯誤，清單會保留其餘 14 項和原編號，指出哪筆需補證據。錯誤項目不能交辦，整份審查也不能放行。複查第 1、3 項時，即使只剩第 3 項，畫面仍會寫第 3 項。
+## 3. 複查沿用原編號，沒選的問題仍留在清單
 
-**過關也有彩蛋。** 比方說，這次修好了重複入帳，報告可能多一句「同一筆通知來兩次，會員的 50 元回饋還是 50 元。這杯珍奶，算我精神上請的 🧋」
+第 1 項現在只入帳一次，第 3 項會等回饋入帳才顯示「已入帳」。複查保留原本的 R1、R3 編號。這次的「0 項發現」只限這兩項，第 2 項仍待處理。
 
-只有正式審查零發現，或選中的問題全部修好、沒有新發現，且證據齊全時才會出現。Reviewer 會從這次改動挑一個具體好處，隨機配一句鼓勵。同一份報告在對話、Markdown 和離線 HTML 都保留同一句，不用多呼叫一次模型，也不影響審查判定。
+![局部複查列出 R1、R3 的修正結果，提醒第 2 項仍待處理，並附上一句和重複入帳有關的鼓勵](assets/review-recheck.png)
+
+**過關還有個小彩蛋。** 正式審查零發現，或選中的問題全部修好、沒有新發現，而且證據齊全時，報告可能會提到這次改動帶來的好處，隨機配一句鼓勵。同一份報告在對話、Markdown 和離線 HTML 都保留同一句，不會多呼叫模型，也不影響判定。
+
+**有一項無法核對，其他項目仍然看得到。** 例如 15 項發現中有一筆路徑錯誤，清單會保留其餘 14 項和原編號，指出哪筆需要補證據。錯誤項目不能交辦，整份審查也不能放行。
 
 <a id="demo"></a>
 ## 不用登入，先試介面
@@ -56,10 +59,10 @@ Codex Reviewer 透過獨立、唯讀的 Codex CLI，固定用 `gpt-6.3-astra` �
 ```bash
 OUT="$(mktemp -d)"
 python3 -m tests.demo "$OUT"
-printf '%s\n' "$OUT/demo.html"
+printf '%s\n' "$OUT/demo.html" "$OUT/recheck.html"
 ```
 
-用瀏覽器開啟印出的檔案，試著展開「舉個例子」、看證據，或勾選兩項預覽草稿。
+用瀏覽器開啟 `demo.html`，展開例子、查看證據，或勾選兩項預覽草稿。再開啟 `recheck.html`，對照第 1、3 項的模擬複查結果。
 
 <a id="install"></a>
 <a id="quick-start"></a>
@@ -251,7 +254,7 @@ npm --prefix tests run install-browser -- --only-shell
 npm --prefix tests test -- "$OUT"
 ```
 
-已有 Chrome 時可略過下載瀏覽器，最後一步改用 `CHROME_CHANNEL=chrome npm --prefix tests test -- "$OUT"`。要更新 README 的兩張截圖，在最後再加一個參數 `"$PWD/assets"`。
+已有 Chrome 時可略過下載瀏覽器，最後一步改用 `CHROME_CHANNEL=chrome npm --prefix tests test -- "$OUT"`。要更新 README 的三張截圖，在最後再加一個參數 `"$PWD/assets"`。
 
 [CI](.github/workflows/test.yml) 將介面測試獨立執行。固定版本的 CLI 檢查在 macOS 與 Linux 分別安裝獨立版及 npm 版，核對實際選用的版本、參數和模型清單。排程和手動執行時，另在 Linux 檢查兩種來源的最新穩定版。
 
