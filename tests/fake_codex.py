@@ -14,7 +14,7 @@ import time
 DEFAULT_CATALOG = {
     "models": [
         {
-            "slug": "gpt-6.1-sol",
+            "slug": "gpt-6.3-astra",
             "supported_reasoning_levels": [
                 {"effort": effort} for effort in ("low", "medium", "high", "xhigh", "max", "ultra")
             ],
@@ -116,7 +116,7 @@ def main() -> int:
     args = sys.argv[1:]
     if "--version" in args or args == ["-V"]:
         _append_log(None)
-        print(f"codex-cli {_read_text('.fake_version', '0.159.3')}")
+        print(f"codex-cli {_read_text('.fake_version', '0.177.3')}")
         return 0
 
     if args == ["update"]:

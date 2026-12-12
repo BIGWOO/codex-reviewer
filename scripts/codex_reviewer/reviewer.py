@@ -55,7 +55,7 @@ MAX_EXPLICIT_FILES = 15
 MAX_EXPLICIT_LINES = 1200
 UNCOMMITTED_FILE_WARNING_THRESHOLD = 10
 COMPATIBILITY_CODEX_VERSION = MIN_CODEX_VERSION
-SOURCE_REVIEWED_CODEX_VERSION = (0, 159, 3)
+SOURCE_REVIEWED_CODEX_VERSION = (0, 177, 3)
 BUNDLED_SCHEMA = (
     Path(__file__).resolve().parents[2] / "references" / "review_output_schema.json"
 )
@@ -368,13 +368,13 @@ class CodexReviewer:
                 )
             if self.schema_file:
                 return (
-                    "Native review cannot use --schema: Codex CLI through 0.159.3 accepts the flag but "
-                    "the review implementation ignores it; use structured-review or generic mode"
+                    "Native review cannot use --schema: "
+                    "use structured-review or generic mode"
                 )
             if self.images:
                 return (
-                    "Native review cannot use --image: Codex CLI through 0.159.3 accepts image input but "
-                    "the review implementation ignores it; use generic mode"
+                    "Native review cannot use --image: "
+                    "use generic mode"
                 )
             if self.search:
                 return "Native review disables web search; use generic mode"
@@ -1013,6 +1013,9 @@ def run_doctor(
     force_update_check: bool = False,
     full_diagnostics: bool = False,
     diagnostic_timeout: int = DEFAULT_DIAGNOSTIC_TIMEOUT,
+    model: Optional[str] = None,
+    preset: str = DEFAULT_PRESET,
+    effort: Optional[str] = None,
 ) -> Dict[str, object]:
     """Run explicit, non-inference health checks with the same selected binary."""
     if diagnostic_timeout <= 0:
@@ -1098,14 +1101,14 @@ def run_doctor(
             },
         )
         try:
-            selection = resolve_model_selection(DEFAULT_PRESET, catalog)
+            selection = resolve_model_selection(preset, catalog, model, effort)
             add(
-                "preset_standard",
+                f"preset_{preset}",
                 "pass",
                 {"model": selection.model, "effort": selection.effort},
             )
         except PresetResolutionError as exc:
-            add("preset_standard", "fail", str(exc))
+            add(f"preset_{preset}", "fail", str(exc))
 
     schema_error = CodexReviewer._validate_schema(BUNDLED_SCHEMA)
     add(
@@ -1235,6 +1238,8 @@ def run_doctor(
         binary=binary.path,
         version=binary.version_string,
         scope={"kind": "doctor", "cwd": root},
+        model=model or DEFAULT_MODEL,
+        effort=effort or PRESET_EFFORTS.get(preset),
         warnings=list(dict.fromkeys(warnings)),
         final=final,
         error=(

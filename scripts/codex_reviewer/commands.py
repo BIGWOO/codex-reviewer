@@ -7,7 +7,7 @@ import shlex
 from dataclasses import dataclass
 from typing import Dict, List, Mapping, Optional, Sequence
 
-from .catalog import CodexBinary
+from .catalog import DEFAULT_MODEL, CodexBinary
 from .scope import ReviewScope, developer_git_environment
 
 
@@ -59,6 +59,8 @@ class CommandBuilder:
     ):
         if not binary.path:
             raise ValueError(binary.error or "Codex CLI not found")
+        if model != DEFAULT_MODEL:
+            raise ValueError(f"This reviewer only supports {DEFAULT_MODEL}")
         self.binary = binary
         self.model = model
         self.effort = effort

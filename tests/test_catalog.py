@@ -46,8 +46,8 @@ class CodexBinaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             old = make_fake_codex(root / "old", "0.142.5")
-            stable = make_fake_codex(root / "stable", "0.159.3")
-            alpha = make_fake_codex(root / "alpha", "0.160.0-alpha.1")
+            stable = make_fake_codex(root / "stable", "0.177.3")
+            alpha = make_fake_codex(root / "alpha", "0.178.0-alpha.1")
             python_dir = str(
                 Path(shutil.which("python3") or sys.executable).resolve().parent
             )
@@ -67,17 +67,17 @@ class CodexBinaryTests(unittest.TestCase):
                 resolved = CodexBinary.discover()
 
         self.assertEqual(Path(resolved.path or "").resolve(), stable.resolve())
-        self.assertEqual(resolved.version, (0, 159, 3))
+        self.assertEqual(resolved.version, (0, 177, 3))
 
-    def test_npm_install_wins_over_newer_standalone(self) -> None:
+    def test_newer_standalone_wins_over_npm(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             npm_binary = make_fake_codex(
-                root / "node_modules" / "@openai" / "codex", "0.159.3"
+                root / "node_modules" / "@openai" / "codex", "0.177.3"
             )
             standalone = make_fake_codex(
-                root / ".codex" / "packages" / "standalone" / "releases" / "0.160.0",
-                "0.160.0",
+                root / ".codex" / "packages" / "standalone" / "releases" / "0.178.0",
+                "0.178.0",
             )
             python_dir = str(
                 Path(shutil.which("python3") or sys.executable).resolve().parent
@@ -97,14 +97,14 @@ class CodexBinaryTests(unittest.TestCase):
             ):
                 resolved = CodexBinary.discover()
 
-        self.assertEqual(Path(resolved.path or "").resolve(), npm_binary.resolve())
-        self.assertEqual(resolved.install_method, "npm")
+        self.assertEqual(Path(resolved.path or "").resolve(), standalone.resolve())
+        self.assertEqual(resolved.install_method, "standalone")
 
     def test_flag_precedes_environment_and_environment_precedes_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            path_binary = make_fake_codex(root / "path", "0.159.3")
-            env_binary = make_fake_codex(root / "env", "0.160.0")
+            path_binary = make_fake_codex(root / "path", "0.177.3")
+            env_binary = make_fake_codex(root / "env", "0.178.0")
             flag_binary = make_fake_codex(root / "flag", "0.146.0")
             python_dir = str(
                 Path(shutil.which("python3") or sys.executable).resolve().parent
@@ -126,8 +126,8 @@ class CatalogAndPresetTests(unittest.TestCase):
     def setUp(self) -> None:
         self.catalog = ModelCatalog(
             models={
-                "gpt-6.1-sol": model(
-                    "gpt-6.1-sol", ("low", "medium", "high", "xhigh", "max", "ultra"), fast=True,
+                "gpt-6.3-astra": model(
+                    "gpt-6.3-astra", ("low", "medium", "high", "xhigh", "max", "ultra"), fast=True,
                 ),
                 "gpt-6-astra": model(
                     "gpt-6-astra", ("low", "medium", "high", "xhigh", "max", "ultra"), fast=True,
@@ -145,10 +145,10 @@ class CatalogAndPresetTests(unittest.TestCase):
 
     def test_presets_choose_expected_model_and_effort(self) -> None:
         expected = {
-            "quick": ("gpt-6.1-sol", "medium"),
-            "standard": ("gpt-6.1-sol", "high"),
-            "deep": ("gpt-6.1-sol", "xhigh"),
-            "ultra": ("gpt-6.1-sol", "ultra"),
+            "quick": ("gpt-6.3-astra", "medium"),
+            "standard": ("gpt-6.3-astra", "high"),
+            "deep": ("gpt-6.3-astra", "xhigh"),
+            "ultra": ("gpt-6.3-astra", "ultra"),
         }
         for preset, pair in expected.items():
             with self.subTest(preset=preset):
@@ -163,7 +163,7 @@ class CatalogAndPresetTests(unittest.TestCase):
 
     def test_required_effort_failure_does_not_select_another_model(self) -> None:
         partial = ModelCatalog(models={
-            "gpt-6.1-sol": model("gpt-6.1-sol", ("low", "medium")),
+            "gpt-6.3-astra": model("gpt-6.3-astra", ("low", "medium")),
             "gpt-6-astra": self.catalog.models["gpt-6-astra"],
         })
         with self.assertRaises(PresetResolutionError):
@@ -171,15 +171,14 @@ class CatalogAndPresetTests(unittest.TestCase):
 
     def test_catalog_failure_never_launches_an_unverified_model(self) -> None:
         unavailable = ModelCatalog(error="refresh and bundled catalog failed", source="unavailable")
-        for kwargs in ({}, {"explicit_model": "gpt-6.1-sol"}, {"explicit_effort": "high"}):
+        for kwargs in ({}, {"explicit_model": "gpt-6.3-astra"}, {"explicit_effort": "high"}):
             with self.subTest(kwargs=kwargs), self.assertRaises(PresetResolutionError):
                 resolve_model_selection("standard", unavailable, **kwargs)
 
-    def test_alternative_model_requires_explicit_selection(self) -> None:
+    def test_alternative_model_rejected_even_when_explicit(self) -> None:
         alternatives = ModelCatalog(models={"gpt-6-astra": self.catalog.models["gpt-6-astra"]})
-        selection = resolve_model_selection("standard", alternatives, explicit_model="gpt-6-astra")
-        self.assertEqual((selection.model, selection.effort), ("gpt-6-astra", "high"))
-        self.assertFalse(selection.fallback_used)
+        with self.assertRaises(PresetResolutionError):
+            resolve_model_selection("standard", alternatives, explicit_model="gpt-6-astra")
         with self.assertRaises(PresetResolutionError):
             resolve_model_selection("standard", alternatives, explicit_effort="high")
 
@@ -193,22 +192,21 @@ class CatalogAndPresetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fake = make_fake_codex(root)
-            payload = {"models": [{"slug": "gpt-6.1-sol", "supported_reasoning_levels": [{"effort": "high"}]}, {"slug": "gpt-5.5"}]}
+            payload = {"models": [{"slug": "gpt-6.3-astra", "supported_reasoning_levels": [{"effort": "high"}]}, {"slug": "gpt-5.5"}]}
             (fake.parent / ".fake_catalog.json").write_text(json.dumps(payload), encoding="utf-8")
             catalog = ModelCatalog.load(CodexBinary.discover(str(fake)))
         self.assertIsNone(catalog.get("gpt-5.5"))
-        self.assertIsNotNone(catalog.get("gpt-6.1-sol"))
+        self.assertIsNotNone(catalog.get("gpt-6.3-astra"))
 
     def test_model_alias_and_effort_validation(self) -> None:
-        selection = resolve_model_selection(
-            "standard", self.catalog, explicit_model="gpt-5.6", explicit_effort="max"
-        )
-        self.assertEqual(selection.model, "gpt-5.6-sol")
+        for model_name in ("gpt-5.6", "gpt-5.6-sol", "gpt-6-astra"):
+            with self.assertRaises(PresetResolutionError):
+                resolve_model_selection("standard", self.catalog, explicit_model=model_name)
         with self.assertRaises(PresetResolutionError):
             resolve_model_selection(
                 "standard",
                 self.catalog,
-                explicit_model="gpt-6.1-sol",
+                explicit_model="gpt-6.3-astra",
                 explicit_effort="unsupported",
             )
 

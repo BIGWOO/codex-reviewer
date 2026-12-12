@@ -55,7 +55,7 @@ class CliContractTests(unittest.TestCase):
         diagnostics = result.stdout + result.stderr
         self.assertIn(str(binary.resolve()), diagnostics)
         self.assertIn("0.143.0", diagnostics)
-        self.assertIn("0.159.3", diagnostics)
+        self.assertIn("0.177.3", diagnostics)
 
     def test_native_prompt_uses_stdin_and_sanitized_argv(self) -> None:
         secret = "SECRET-NATIVE-PROMPT-42"
@@ -67,7 +67,7 @@ class CliContractTests(unittest.TestCase):
                 "--codex-bin",
                 str(binary),
                 "--model",
-                "gpt-5.6-sol",
+                "gpt-6.3-astra",
                 "--reasoning-effort",
                 "high",
                 "--skip-git-repo-check",
@@ -153,7 +153,7 @@ class CliContractTests(unittest.TestCase):
         ):
             self.assertIn(key, envelope)
         self.assertEqual(envelope["binary"], str(binary.resolve()))
-        self.assertEqual(envelope["version"], "0.159.3")
+        self.assertEqual(envelope["version"], "0.177.3")
         self.assertEqual(envelope["scope"]["kind"], "custom")
         self.assertNotIn("Review this fixture", envelope["sanitized_command"])
         self.assertIn("<injected>", envelope["sanitized_command"])
@@ -654,7 +654,7 @@ class CliContractTests(unittest.TestCase):
                 str(binary),
                 "--skip-git-repo-check",
                 "--model",
-                "gpt-5.6-sol",
+                "gpt-6.3-astra",
                 "custom",
                 "review",
             )
@@ -811,7 +811,7 @@ class CliContractTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("title", result.stderr)
 
-    def test_quick_alias_resolves_sol_61_medium(self) -> None:
+    def test_quick_alias_resolves_astra_medium(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             binary = make_fake_codex(root)
@@ -830,14 +830,14 @@ class CliContractTests(unittest.TestCase):
 
         execution = next(call for call in reversed(calls) if "exec" in call["argv"])
         argv = execution["argv"]
-        self.assertEqual(argv[argv.index("--model") + 1], "gpt-6.1-sol")
+        self.assertEqual(argv[argv.index("--model") + 1], "gpt-6.3-astra")
         self.assertTrue(
             any('model_reasoning_effort="medium"' == value for value in argv)
         )
 
     def test_newer_unverified_binary_warns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            binary = make_fake_codex(Path(tmp), version="0.160.0")
+            binary = make_fake_codex(Path(tmp), version="0.178.0")
             result = run_cli(
                 "--codex-bin",
                 str(binary),
@@ -848,7 +848,7 @@ class CliContractTests(unittest.TestCase):
             )
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("0.160.0", result.stderr)
+        self.assertIn("0.178.0", result.stderr)
         self.assertIn("warning", result.stderr.lower())
 
     def test_large_diff_guard_requires_explicit_override(self) -> None:

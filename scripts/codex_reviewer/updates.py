@@ -248,7 +248,7 @@ def prepare_codex_binary(
     force_update: bool = False,
     timeout: int = DEFAULT_UPDATE_TIMEOUT,
 ) -> tuple[CodexBinary, UpdateOutcome]:
-    """Select the CLI and upgrade missing/unsupported installations by default.
+    """Select the CLI and update only on explicit opt-in.
 
     An explicit ``--codex-bin`` or ``CODEX_REVIEWER_CODEX_BIN`` is a lifecycle
     pin: it is honored exactly and never modified automatically.
@@ -260,7 +260,7 @@ def prepare_codex_binary(
     enabled = (
         check_updates
         if check_updates is not None
-        else force_update or not binary.supported or _env_enabled()
+        else force_update or _env_enabled()
     )
     outcome = UpdateOutcome(
         enabled=enabled,

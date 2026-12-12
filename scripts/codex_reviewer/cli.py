@@ -48,7 +48,7 @@ def _update_policy(args: argparse.Namespace) -> Optional[bool]:
         return False
     if args.update_check or args.force_update_check:
         return True
-    # Missing/old CLIs are upgraded by default in both diagnostics and reviews.
+    # Respect explicit environment opt-in.
     return None
 
 
@@ -92,7 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Review preset (default: {DEFAULT_PRESET}).",
     )
     parser.add_argument(
-        "--model", help="Explicit model override; gpt-5.6 aliases gpt-5.6-sol."
+        "--model", help="Only gpt-6.3-astra is accepted."
     )
     parser.add_argument(
         "--reasoning-effort",
@@ -555,6 +555,7 @@ def run_from_args(args: argparse.Namespace) -> Dict[str, object]:
             return _error("doctor", "doctor does not accept a target or prompt")
         result = run_doctor(
             codex_bin=args.codex_bin,
+            model=args.model, preset=preset, effort=args.reasoning_effort,
             cwd=args.cwd,
             strict_config=args.strict_config,
             profile=args.profile,

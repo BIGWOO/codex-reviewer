@@ -13,9 +13,9 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 
 CODEX_BIN_ENV = "CODEX_REVIEWER_CODEX_BIN"
-MIN_CODEX_VERSION = (0, 159, 3)
+MIN_CODEX_VERSION = (0, 177, 3)
 DEFAULT_PRESET = "standard"
-DEFAULT_MODEL = "gpt-6.1-sol"
+DEFAULT_MODEL = "gpt-6.3-astra"
 RETIRED_MODELS = frozenset({"gpt-5.5"})
 PRESET_EFFORTS: Mapping[str, str] = {
     "quick": "medium",
@@ -83,34 +83,10 @@ class CodexBinary:
         ]
         if requested is not None or env_value:
             return inspected[0]
-        # Preserve the user's package-manager choice. An npm install wins even
-        # when a standalone or app-bundled binary is also present. Otherwise,
-        # prefer the official standalone layout and only then another manager.
-        for install_method in (INSTALL_NPM, INSTALL_STANDALONE, INSTALL_OTHER):
-            group = [
-                item for item in inspected if item.install_method == install_method
-            ]
-            stable = [
-                item
-                for item in group
-                if item.version is not None
-                and item.prerelease is None
-                and item.error is None
-            ]
-            if stable:
-                return max(stable, key=lambda item: item.version or (0, 0, 0))
-            runnable = [item for item in group if item.path]
-            if runnable:
-                return max(runnable, key=lambda item: item.version or (0, 0, 0))
-        details = "; ".join(
-            item.error or item.version_text or item.path or "unknown"
-            for item in inspected
-        )
-        return cls(
-            requested=requested_value,
-            path=None,
-            error=f"No stable Codex CLI found on PATH: {details}",
-        )
+        # Prefer the newest stable CLI. PATH order breaks ties.
+        stable = [item for item in inspected
+                  if item.version and not item.prerelease and not item.error]
+        return max(stable or inspected, key=lambda item: item.version or (0, 0, 0))
 
     @staticmethod
     def _explicit_candidates(requested: str) -> List[str]:
@@ -486,14 +462,13 @@ def resolve_model_selection(
     if preset not in PRESET_EFFORTS:
         raise PresetResolutionError(f"Unknown review preset: {preset}")
 
-    if explicit_model == "gpt-5.6":
-        explicit_model = "gpt-5.6-sol"
-
     selected_model = explicit_model or DEFAULT_MODEL
     if selected_model in RETIRED_MODELS:
         raise PresetResolutionError(
             f"Model {selected_model} is retired from this reviewer; use {DEFAULT_MODEL}"
         )
+    if selected_model != DEFAULT_MODEL:
+        raise PresetResolutionError(f"This reviewer only supports {DEFAULT_MODEL}, got {selected_model}")
     if catalog.error and not catalog.models:
         raise PresetResolutionError(
             f"Model catalog is required to validate {selected_model}: {catalog.error}"
@@ -504,6 +479,8 @@ def resolve_model_selection(
             f"Requested model is not available in the Codex catalog: {selected_model}; no automatic model substitution"
         )
     effort = explicit_effort or PRESET_EFFORTS[preset]
+    if effort not in {"low", "medium", "high", "xhigh", "max", "ultra"}:
+        raise PresetResolutionError(f"Unsupported review effort: {effort}")
     _validate_effort(model_info, effort)
     return ModelSelection(preset, selected_model, effort, False)
 
