@@ -4,52 +4,58 @@
 
 # Codex Reviewer
 
-**看懂問題，選擇要修的項目，再逐項驗證。**
+[English](README.md) · **繁體中文**<br />
+[看實際畫面](#why-install) · [試用示範](#demo) · [開始使用](#quick-start) · [審查強度](#presets) · [限定範圍](#bounded-review-contract) · [正式審查](#gate) · [使用手冊](references/usage-guide.md)
 
-獨立、唯讀的程式碼審查。使用 Codex CLI 獨立版，日常審查和複查都不需要 npm。
+</div>
+
+## 看懂 Bug，再決定要修哪幾項
+
+- **勾選想修的問題**，其餘先略過。送出前可以預覽修正清單，隨時重選。
+- **用白話說明 Bug**，講清楚在什麼情況下會發生、誰會受影響。
+- **一眼看出優先順序**，每項都標示重要程度，附上修正建議和驗證方法。
+- **點「舉個例子」看實際情境**，再點「看證據」核對檔名、行號和判斷依據。
+- **依原編號複查**，逐項確認哪些已修好、哪些仍有問題、哪些還缺證據。
+
+Codex Reviewer 透過獨立的 Codex CLI 程序，用 `gpt-6.3-astra` 做唯讀審查。安裝獨立版 CLI 後，日常使用不需要 npm。
 
 [![Release](https://img.shields.io/github/v/release/BIGWOO/codex-reviewer?style=flat-square&color=79C9AD&label=release)](https://github.com/BIGWOO/codex-reviewer/releases)
 [![Tests](https://img.shields.io/github/actions/workflow/status/BIGWOO/codex-reviewer/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/BIGWOO/codex-reviewer/actions/workflows/test.yml)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-343B43?style=flat-square)
 ![Codex CLI 0.177.3+](https://img.shields.io/badge/Codex_CLI-0.177.3%2B-343B43?style=flat-square)
 
-[English](README.md) · **繁體中文**<br />
-
-[看實際畫面](#why-install) · [試用示範](#demo) · [開始使用](#quick-start) · [審查強度](#presets) · [限定範圍](#bounded-review-contract) · [正式審查](#gate) · [使用手冊](references/usage-guide.md)
-
-</div>
-
 <a id="why-install"></a>
 
-## 1. 先看懂一筆 50 元的回饋怎麼變成 100 元
+### 1. 點兩杯拿鐵，為什麼只收一杯的錢？
 
-「付款回呼缺少冪等性」會影響誰？如果付款平台重送一次通知，會員只消費一次，卻可能領到兩次回饋金。
+顧客把數量從一杯改成兩杯，小計卻停在 60 元。展開第一項，就能看到應收的 120 元怎麼算，也能查到 `cart.py` 第 2 行只回傳單價，漏算了杯數。
 
-Codex Reviewer 用 `gpt-6.3-astra` 審查變更，先說最值得處理的問題，再按檔案列出發現。展開「舉個例子」看觸發情境，點「看證據」核對程式碼和驗證方式。
+![亮色審查清單。第一項標為重要，展開例子與證據後可看見小計少算 60 元的原因](assets/review-findings.png)
 
-*以下三張圖都取自實際的離線報告。購物回饋是示範資料，審查和複查使用預先寫好的模擬回覆。*
+### 2. 這次只修金額和收據
 
-![亮色審查清單。展開第一項，查看重複入帳的情境、原因、原始碼與驗證方式](assets/review-findings.png)
+勾選第 1、3 項，按「預覽要修的項目」。草稿會列出預期改變和驗證方式。第 2 項的免運問題沒勾選，會留在原清單，不會被當成已解決。
 
-## 2. 勾選第 1、3 項，先看修正計畫
+![亮色交辦草稿。已勾選結帳金額和收據杯數，免運問題留待下次處理](assets/review-handoff.png)
 
-這次先處理重複入帳和收據顯示。勾選後，交辦草稿會列出每項要改什麼、如何驗證。第 2 項的取消訂單問題留在原清單裡。按「返回清單」還能重選，預覽不會修改程式。
+在支援後續訊息的 App 裡，確認草稿後就能交辦。離線報告可把最後一段貼回原對話，也可以直接說「只修第 1、3 項」。勾選和預覽都不會改程式。修正前會核對版本，交辦修正不包含提交、推送或部署。
 
-![深色審查清單。只勾選第 1、3 項，交辦草稿逐項列出改動和驗證方式](assets/review-handoff.png)
+### 3. 修好後，對照原本的問題看結果
 
-在支援互動清單和後續訊息的 App，可以請主代理開啟原始檔，或在看過草稿後交辦修正。離線 HTML 可直接展開、選取和預覽。純文字對話也能回覆「只修第 1、3 項」。三種呈現共用同一套編號。
+複查仍沿用 **R1、R3**。兩杯拿鐵現在收 120 元，收據也印出兩杯。畫面上的「0 項發現」只限這次複查，第 2 項仍待處理。
 
-修正前會核對檔案版本。內容有變動時，主代理會先確認差異。交辦修正不包含提交、推送或部署。
+![亮色複查報告。R1、R3 已驗證修正，並提醒第 2 項仍待處理](assets/review-recheck.png)
 
-## 3. 複查沿用原編號，沒選的問題仍留在清單
+*以上三張圖都從離線報告實際擷取。咖啡店是虛構案例，審查與複查使用模擬回覆。*
 
-第 1 項現在只入帳一次，第 3 項會等回饋入帳才顯示「已入帳」。複查保留原本的 R1、R3 編號。這次的「0 項發現」只限這兩項，第 2 項仍待處理。
+<details>
+<summary>報告裡的小彩蛋與例外處理</summary>
 
-![局部複查列出 R1、R3 的修正結果，提醒第 2 項仍待處理，並附上一句和重複入帳有關的鼓勵](assets/review-recheck.png)
+正式審查零發現，或選中的問題全部修好、沒有新發現，而且證據齊全時，報告可能會提到這次改動帶來的好處，隨機配一句鼓勵。同一份報告在對話、Markdown 和離線 HTML 都保留同一句，不會多呼叫模型，也不影響判定。
 
-**過關還有個小彩蛋。** 正式審查零發現，或選中的問題全部修好、沒有新發現，而且證據齊全時，報告可能會提到這次改動帶來的好處，隨機配一句鼓勵。同一份報告在對話、Markdown 和離線 HTML 都保留同一句，不會多呼叫模型，也不影響判定。
+如果 15 項發現中有一筆路徑錯誤，報告會保留其餘 14 項和原編號，指出哪筆需要補證據。無法核對的項目不能交辦，整份審查也不能放行。
 
-**有一項無法核對，其他項目仍然看得到。** 例如 15 項發現中有一筆路徑錯誤，清單會保留其餘 14 項和原編號，指出哪筆需要補證據。錯誤項目不能交辦，整份審查也不能放行。
+</details>
 
 <a id="demo"></a>
 ## 不用登入，先試介面
@@ -62,7 +68,7 @@ python3 -m tests.demo "$OUT"
 printf '%s\n' "$OUT/demo.html" "$OUT/recheck.html"
 ```
 
-用瀏覽器開啟 `demo.html`，展開例子、查看證據，或勾選兩項預覽草稿。再開啟 `recheck.html`，對照第 1、3 項的模擬複查結果。
+用瀏覽器開啟 `demo.html`，展開例子、查看證據，或勾選兩項預覽草稿。再開啟 `recheck.html`，對照第 1、3 項的模擬複查結果。英文版放在同一個目錄的 `en/` 子目錄，只有示範報告使用翻譯介面，日常審查仍預設使用繁體中文。
 
 <a id="install"></a>
 <a id="quick-start"></a>
@@ -99,7 +105,7 @@ Windows 的路徑與程序管理注意事項見[使用手冊](references/usage-g
 
 ### 在對話裡直接說
 
-> 用 $codex-reviewer 看這次相對 main 的變更。先告訴我哪個問題會影響會員，再列出證據。先不要改程式。
+> 用 $codex-reviewer 看這次相對 main 的變更。先告訴我哪個問題會影響顧客，再列出證據。先不要改程式。
 
 > 第 1 項在什麼情況才會發生？拿一筆訂單舉例，順便打開對應程式碼。
 
@@ -120,7 +126,7 @@ python3 "$REVIEW" review --markdown \
 |---|---|
 | 比較目前分支與 main 的共同起點 | `review --base main` |
 | 只看某次提交，合併提交以第一個父提交為基準 | `review --commit HEAD` |
-| 追加驗收情境 | `review --instructions "核對同一通知送兩次的結果"` |
+| 追加驗收情境 | `review --instructions "核對杯數從一杯改成兩杯後的小計"` |
 | 先看範圍與命令，不執行推理 | `review --dry-run --result-json "$OUT/plan.json"` |
 | 用既有結果重建清單，不再呼叫模型 | `report --previous "$OUT/result.json" --report-html "$OUT/review.html"` |
 | 核對版本並找出原始檔與行號 | `locate --previous "$OUT/result.json" --select 1,3` |
@@ -184,7 +190,7 @@ python3 "$REVIEW" bounded --bounded-scope "$OUT/scope.json" \
 {
   "version": 1,
   "checks": [
-    {"name": "重送通知", "status": "passed", "detail": "同一筆訂單只入帳一次"},
+    {"name": "結帳小計", "status": "passed", "detail": "單價 60 元，兩杯合計 120 元"},
     {"name": "舊版畫面", "status": "not_run", "required": false}
   ]
 }
@@ -254,7 +260,7 @@ npm --prefix tests run install-browser -- --only-shell
 npm --prefix tests test -- "$OUT"
 ```
 
-已有 Chrome 時可略過下載瀏覽器，最後一步改用 `CHROME_CHANNEL=chrome npm --prefix tests test -- "$OUT"`。要更新 README 的三張截圖，在最後再加一個參數 `"$PWD/assets"`。
+已有 Chrome 時可略過下載瀏覽器，最後一步改用 `CHROME_CHANNEL=chrome npm --prefix tests test -- "$OUT"`。要重拍中英文首頁各三張亮色截圖，在最後再加一個參數 `"$PWD/assets"`。
 
 [CI](.github/workflows/test.yml) 將介面測試獨立執行。固定版本的 CLI 檢查在 macOS 與 Linux 分別安裝獨立版及 npm 版，核對實際選用的版本、參數和模型清單。排程和手動執行時，另在 Linux 檢查兩種來源的最新穩定版。
 

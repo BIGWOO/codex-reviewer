@@ -4,60 +4,69 @@
 
 # Codex Reviewer
 
-**Understand the bug. Choose what to fix. Verify each change.**
+**English** · [繁體中文](README.zh-TW.md)<br />
+[Screenshots](#walkthrough) · [Try the demo](#demo) · [Install](#install) · [Quick start](#quick-start) · [Presets](#presets) · [Documentation](#documentation)
 
-Independent, read-only code review with the Codex CLI. Use the standalone CLI for everyday reviews without Node.js or npm.
+</div>
+
+## Understand the bug. Choose what to fix.
+
+- **Pick the fixes you want.** Leave the rest unchecked and preview the request before sending it.
+- **See the impact in plain language.** Find out who runs into the bug, what triggers it, and what goes wrong.
+- **Know what to fix first.** Each finding shows its priority, a suggested fix, and a way to check the result.
+- **Inspect the evidence.** Click “Show example” to see the scenario, then “Show evidence” to check the file and line number.
+- **Recheck by finding number.** See which fixes worked, which issues remain, and where you still need evidence.
+
+Independent, read-only code review with `gpt-6.3-astra`. The standalone Codex CLI needs no Node.js or npm for everyday reviews.
 
 [![Release](https://img.shields.io/github/v/release/BIGWOO/codex-reviewer?style=flat-square&color=79C9AD&label=release)](https://github.com/BIGWOO/codex-reviewer/releases)
 [![Tests](https://img.shields.io/github/actions/workflow/status/BIGWOO/codex-reviewer/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/BIGWOO/codex-reviewer/actions/workflows/test.yml)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-343B43?style=flat-square)
 ![Codex CLI 0.177.3+](https://img.shields.io/badge/Codex_CLI-0.177.3%2B-343B43?style=flat-square)
 
-**English** · [繁體中文](README.zh-TW.md)<br />
-[Screenshots](#walkthrough) · [Try the demo](#demo) · [Install](#install) · [Quick start](#quick-start) · [Presets](#presets) · [Documentation](#documentation)
-
-</div>
-
 <a id="walkthrough"></a>
 
-## 1. See how a single purchase earns double rewards
+### 1. Why do two lattes cost the same as one?
 
-A payment provider retries a notification. The customer paid once, but the rewards balance jumps by 100 dollars instead of 50. That's what “the callback isn't idempotent” means for the person checking their balance.
+A customer changes the quantity from one to two. The subtotal stays at **$5** when it should be **$10**. Expand the first finding to see why. Line 2 of `cart.py` returns the price of one cup without multiplying by the quantity.
 
-Codex Reviewer uses `gpt-6.3-astra` to review changes in a separate CLI process. Start with the most important finding, then expand an example, inspect the source line, and see how to test the fix.
+![Light review showing the missing quantity calculation, an example with two lattes, and the source line](assets/review-findings-en.png)
 
-*These screenshots show the actual Traditional Chinese report UI. The sample store uses simulated review and recheck responses.*
+### 2. Fix the total and the receipt this time
 
-![Light report showing the duplicate reward, the triggering line in rewards.py, and how to test it](assets/review-findings.png)
+Select findings **1 and 3** and click **Preview selected fixes**. The draft shows what to change and how to check each fix. The delivery fee in finding 2 stays on the original list, still open.
 
-## 2. Pick the fixes you want
+![Light preview with the subtotal and receipt selected and the delivery fee left unchecked](assets/review-handoff-en.png)
 
-Select findings **1 and 3** to address duplicate credits and a premature “credited” message. Preview the proposed changes and checks. Finding 2, about cancelled orders, stays on the list. Selecting a checkbox never edits a file.
+In supported apps, send the request after checking the draft. Offline, paste the last paragraph into the original chat or say “Fix only findings 1 and 3.” Previewing never changes your files. The agent checks file versions before editing. A fix request does not authorize a commit, push, or deployment.
 
-![Dark report with findings 1 and 3 selected and a draft showing the expected change and verification for each](assets/review-handoff.png)
+### 3. Check the results against the original numbers
 
-In a supported app, you can send the draft to your agent. Offline, you can explore the same report and preview the request. In plain chat, say “Fix only 1 and 3.” The agent checks the file version before editing. A request to fix code does not authorize a commit, push, or deployment.
+The recheck keeps **R1 and R3**. Checkout now charges $10 for two lattes, and the receipt shows both cups. “0 findings” applies only to this recheck. Finding 2 is still open.
 
-## 3. Recheck the same finding numbers
+![Light recheck report confirming fixes for R1 and R3 and keeping the delivery fee issue open](assets/review-recheck-en.png)
 
-The follow-up shows **R1** and **R3** as fixed. The customer gets one reward, and the receipt shows “processing” until the credit lands. Zero new findings applies only to this recheck. The cancelled-order issue still needs attention.
+*These screenshots come from the offline report. The coffee shop is fictional, and both review passes use simulated replies. The English demo uses translated labels. Regular reports default to Traditional Chinese.*
 
-![Recheck preserving R1 and R3, with a reminder about the remaining issue and a short note celebrating the fix](assets/review-recheck.png)
+<details>
+<summary>What happens when the review is clean or evidence is missing?</summary>
 
 A clean review or successful recheck with sufficient evidence can include a short note about what improved. Reopening the report keeps the same note without another model call.
 
 If one location cannot be verified, the report keeps the other findings and their original numbers. You can still read them, but the review cannot pass the gate.
 
+</details>
+
 <a id="demo"></a>
 
 ## Try it locally without signing in
 
-In this repository, run the following with Python 3.10+ and Git. Open both paths in a browser to compare the interactive report and the sample recheck. The demo makes no model calls.
+In this repository, run the following with Python 3.10+ and Git. Open both paths in a browser to compare the interactive report and the sample recheck. The demo makes no model calls. The English files are in `en/` and the Traditional Chinese files are in the output directory.
 
 ```bash
 OUT="$(mktemp -d)"
 python3 -m tests.demo "$OUT"
-printf '%s\n' "$OUT/demo.html" "$OUT/recheck.html"
+printf '%s\n' "$OUT/en/demo.html" "$OUT/en/recheck.html"
 ```
 
 <a id="why-install"></a>
