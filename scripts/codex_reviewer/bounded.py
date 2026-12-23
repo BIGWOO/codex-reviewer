@@ -126,6 +126,7 @@ class _GitPacketBuilder:
             )
             scope_payload["recheck"] = {
                 "review_id": recheck["review_id"], "ids": [item["id"] for item in recheck["items"]],
+                "priorities": {item["id"]: item["priority"] for item in recheck["items"]},
                 "max_id": recheck["max_id"],
             }
         prompt = _canonical_json(packet_payload) + "\n"

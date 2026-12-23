@@ -7,6 +7,13 @@ from pathlib import Path
 from typing import Mapping
 
 
+PRIORITY_LABELS = ("立即處理", "重要", "建議修正", "小問題")
+
+
+def _valid_priority(value):
+    return type(value) is int and 0 <= value < len(PRIORITY_LABELS)
+
+
 class SchemaValidationError(ValueError):
     pass
 
@@ -196,11 +203,7 @@ def _finding_error(finding, index):
     if set(finding) != finding_fields:
         return f"{label} fields do not match the bundled schema"
     priority = finding.get("priority")
-    if (
-        isinstance(priority, bool)
-        or not isinstance(priority, int)
-        or not 0 <= priority <= 3
-    ):
+    if not _valid_priority(priority):
         return f"{label} priority must be an integer from 0 to 3"
     title = finding.get("title")
     if (
@@ -268,11 +271,20 @@ def recheck_schema(original: Path, ids):
     return schema
 
 
+def finding_ref(key, priority):
+    if priority is None:
+        return f"{key}（原等級未記錄）"
+    return f"{key}（P{priority} {PRIORITY_LABELS[priority]}）"
+
+
 def recheck_outcomes(scope, payload, locations):
     """Keep every original ID visible, including omissions and ambiguous replies."""
     if not scope.get("recheck"):
         return [], []
     ids = scope["recheck"]["ids"]
+    priorities = scope["recheck"].get("priorities", {})
+    if not isinstance(priorities, dict) or not all(map(_valid_priority, priorities.values())):
+        raise ValueError("複查的原始優先等級無效")
     replies = payload.get("recheck_results", [])
     gaps, outcomes = [], []
     grouped = {key: [] for key in ids}
@@ -298,6 +310,6 @@ def recheck_outcomes(scope, payload, locations):
             row = dict(id=key, status="insufficient_evidence", finding=0,
                        reason="沒有唯一且可核對的逐項結論。")
         if row["status"] == "insufficient_evidence":
-            gaps.append(f"{key} 需要證據，{row['reason']}")
+            gaps.append(f"{finding_ref(key, priorities.get(key))} 需要證據，{row['reason']}")
         outcomes.append(row)
     return outcomes, gaps

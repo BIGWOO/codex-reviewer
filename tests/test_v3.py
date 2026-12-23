@@ -325,7 +325,7 @@ class V3Tests(unittest.TestCase):
         data = self.inspect()
         view = presentation(data)
         self.assertEqual([x["index"] for x in view["items"]], [2, 1, 0])
-        self.assertIn("1. 會員", markdown(view))
+        self.assertIn("R1（P1 重要） 會員", markdown(view))
         html = html_report(view)
         self.assertNotIn("</script><img", html)
         self.assertNotIn(str(self.repo), html)
@@ -349,6 +349,10 @@ class V3Tests(unittest.TestCase):
     def test_locate_refuses_drift_and_recheck_only_sends_selected_items(self):
         data = self.inspect()
         self.assertEqual(locate(data, "1,3", str(self.repo))[0]["line"], 2)
+        self.assertEqual([i["ref"] for i in locate(data, "R3, 1,r3", str(self.repo))],
+                         ["R3（P3 小問題）", "R1（P1 重要）"])
+        with self.assertRaisesRegex(ValueError, "優先等級"):
+            locate(data, "P1", str(self.repo))
         with self.assertRaises(ValueError):
             locate(data, "2", str(self.root))
         with self.assertRaises(ValueError):
@@ -380,7 +384,7 @@ class V3Tests(unittest.TestCase):
         checked = json.loads(new_receipt.read_text(encoding="utf-8"))
         self.assertEqual(checked["gate_status"], "not_evaluated")
         self.assertIn("局部", presentation(checked)["status"])
-        self.assertIn("R1", presentation(checked)["cheer"])
+        self.assertIn("R1（P1 重要）", presentation(checked)["cheer"])
         packet = json.loads(read_fake_log(self.log)[-1]["stdin"])
         self.assertEqual(packet["scope"]["files"], ["rewards.py"])
         self.assertEqual(packet["scope"]["recheck"]["ids"], ["R1"])
@@ -530,7 +534,7 @@ class V3Tests(unittest.TestCase):
         path = self.root / "checked.json"
 
         def follow(payload):
-            proc = self.cli("recheck", "--previous", self.receipt, "--select", "1,3",
+            proc = self.cli("recheck", "--previous", self.receipt, "--select", "R1,R3",
                             "--result-json", path, payload=payload)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             return json.loads(path.read_text())
@@ -538,6 +542,18 @@ class V3Tests(unittest.TestCase):
         data = follow(dict(self.payload, findings=self.payload["findings"][2:],
                            recheck_results=[done, pending]))
         self.assertEqual([i["id"] for i in presentation(data)["items"]], ["R3"])
+        self.assertIn("R1（P1 重要） · 已驗證修正", markdown(presentation(data)))
+        self.assertIn("R3（P3 小問題） · 仍有問題 仍需調整", markdown(presentation(data)))
+        raised = deepcopy(data)
+        raised["structured_result"]["findings"][0].update(priority=0, title="[P0] 回饋尚未入帳")
+        self.assertIn("R3（P0 立即處理） · 仍有問題（原為 P3）", markdown(presentation(raised)))
+        legacy = deepcopy(data)
+        del legacy["scope"]["recheck"]["priorities"]
+        self.assertIn("R1（原等級未記錄）", markdown(presentation(legacy)))
+        self.assertIn("R3（P3 小問題） · 仍有問題（原等級未記錄）", markdown(presentation(legacy)))
+        legacy["scope"]["recheck"]["priorities"] = {"R1": True}
+        with self.assertRaisesRegex(ValueError, "優先等級無效"):
+            presentation(legacy)
         self.assertEqual(locate(data, "3", str(self.repo))[0]["id"], "R3")
         with self.assertRaises(ValueError):
             locate(data, "1", str(self.repo))
@@ -548,7 +564,7 @@ class V3Tests(unittest.TestCase):
             missing = follow(dict(CLEAN, recheck_results=rows))
             self.assertEqual(missing["gate_status"], "inconclusive")
             self.assertFalse(presentation(missing)["cheer"])
-            self.assertIn("R3 需要證據", markdown(presentation(missing)))
+            self.assertIn("R3（P3 小問題） · 需要證據", markdown(presentation(missing)))
         fixed = follow(dict(CLEAN, recheck_results=[done, dict(done, id="R3")]))
         self.assertEqual(fixed["gate_status"], "not_evaluated")
         self.assertEqual(len(presentation(fixed)["outcomes"]), 2)
@@ -613,7 +629,7 @@ class V3Tests(unittest.TestCase):
                 recheck_scope(data, "2", str(self.repo))
             offline = self.cli("report", "--previous", self.receipt)
             self.assertEqual(offline.returncode, 1)
-            self.assertIn("3. 回饋", offline.stdout)
+            self.assertIn("R3（P3 小問題） 回饋", offline.stdout)
 
     def test_recheck_failure_cannot_overwrite_inputs(self):
         self.inspect()
@@ -684,7 +700,7 @@ class V3Tests(unittest.TestCase):
         proc = self.cli("recheck", "--previous", self.receipt, "--select", "1,3",
                         "--markdown", payload=payload)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("R3 需要證據", proc.stdout)
+        self.assertIn("R3（P3 小問題） 需要證據", proc.stdout)
         self.assertIn("待核對原編號", proc.stdout)
         self.assertNotIn("新增問題", proc.stdout)
 

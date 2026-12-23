@@ -9,12 +9,11 @@ import re
 
 from .catalog import DEFAULT_MODEL
 from .locations import file_digest, index_blob, worktree_file
-from .schema import bundled_error, recheck_outcomes
+from .schema import PRIORITY_LABELS, bundled_error, finding_ref, recheck_outcomes
 from .scope import GitInspector
 
 
 TEMPLATE = Path(__file__).with_name("review.html")
-LABELS = ("立即處理", "重要", "建議修正", "小問題")
 GATES = {
     "blocked": "建議先修再合併",
     "inconclusive": "目前無法判定",
@@ -77,7 +76,9 @@ def _summary(result, key, outcomes, missing):
     # Use the report identity so Markdown, offline HTML and the app agree on replay.
     rng = random.Random(key)
     if not benefit and outcomes:
-        benefit = f"連 {rng.choice(outcomes)['id']} 這個細節也修好了"
+        issue_id = rng.choice(outcomes)["id"]
+        priorities = result["scope"]["recheck"].get("priorities", {})
+        benefit = f"連 {finding_ref(issue_id, priorities.get(issue_id))} 這個細節也修好了"
     if not benefit:
         return summary.strip(), ""
     ending = rng.choice((
@@ -145,7 +146,7 @@ def presentation(result):
                 "check": finding["verification"],
                 "example": finding["example"],
                 "evidence": finding["evidence"],
-                "level": LABELS[priority],
+                "level": PRIORITY_LABELS[priority],
                 "priority": priority,
                 "revision": _revision(loc),
             }
@@ -186,11 +187,23 @@ def presentation(result):
         if missing:
             status = "複查仍缺證據，不能放行"
     labels = {"resolved": "已驗證修正", "unresolved": "仍有問題", "insufficient_evidence": "需要證據"}
+    priorities = (recheck or {}).get("priorities", {})
+    current = {item["id"]: item["priority"] for item in items}
+    lines = []
+    for row in outcomes:
+        previous = priorities.get(row["id"])
+        # Resolved items no longer have a current finding. Keep their previous priority.
+        priority = current.get(row["id"], previous)
+        ref = finding_ref(row["id"], priority)
+        change = ""
+        if previous != priority:
+            change = "（原等級未記錄）" if previous is None else f"（原為 P{previous}）"
+        lines.append(f"{ref} · {labels[row['status']]}{change}　{row['reason']}")
     return dict(
         key=key,
         items=items,
         coverage=coverage,
-        outcomes=[f"{row['id']} · {labels[row['status']]}　{row['reason']}" for row in outcomes],
+        outcomes=lines,
         summary=summary,
         cheer=cheer,
         scope=label,
@@ -207,11 +220,12 @@ def selected(result, selection, cwd):
     root = Path(GitInspector(cwd).root())
     if str(root) != result["scope"]["repository"]:
         raise ValueError("這份審查屬於不同的專案，請核對 --cd")
-    numbers = selection.split(",")
-    by_number = {item["id"][1:]: item for item in view["items"]}
-    if any(n not in by_number for n in numbers):
-        raise ValueError("請用可核對的報告編號，例如 --select 1,3")
-    return root, view["key"], [by_number[n] for n in dict.fromkeys(numbers)]
+    keys = [token.strip().upper() for token in selection.split(",")]
+    ids = [f"R{key}" if key.isdecimal() else key for key in keys]
+    by_id = {item["id"]: item for item in view["items"]}
+    if any(key not in by_id for key in ids):
+        raise ValueError("請用報告的問題編號，例如 --select R1,R3。P 是優先等級。")
+    return root, view["key"], [by_id[key] for key in dict.fromkeys(ids)]
 
 
 def locate(result, selection, cwd):
@@ -226,7 +240,8 @@ def locate(result, selection, cwd):
         if loc.get("deleted") or content is None or file_digest(content) != loc["sha256"]:
             raise ValueError(f"{path} 與受審版本不同，請先比對差異，勿沿用舊行號")
         matches.append(
-            dict(id=item["id"], path=str(root / path), line=item["line"], end=item["end"])
+            dict(id=item["id"], priority=item["priority"], ref=finding_ref(item["id"], item["priority"]),
+                 path=str(root / path), line=item["line"], end=item["end"])
         )
     return matches
 
@@ -255,7 +270,7 @@ def recheck_scope(result, selection, cwd):
         "max_id": max(len(result["locations"]), result["scope"].get("recheck", {}).get("max_id", 0),
                       *(int(item["id"][1:]) for item in presentation(result)["items"])),
         "items": [
-            {field: item[field] for field in ("id", "file", "name", "impact", "check")}
+            {field: item[field] for field in ("id", "priority", "file", "name", "impact", "check")}
             for item in items
         ],
     }
@@ -290,7 +305,8 @@ def markdown(view):
         rows.extend(
             [
                 "",
-                f"**{item['id'][1:]}. {_plain(item['name'])}** · {item['level']} · 第 {span} 行 · {_plain(item['revision'])}",
+                f"**{finding_ref(item['id'], item['priority'])} {_plain(item['name'])}**"
+                f" · 第 {span} 行 · {_plain(item['revision'])}",
                 "",
                 _plain(item["impact"]),
                 "",

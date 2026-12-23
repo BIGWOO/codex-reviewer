@@ -312,7 +312,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ui-fragment", help="為支援互動清單的 App 產生內嵌片段。")
     parser.add_argument("--markdown", action="store_true", help="以繁體中文 Markdown 顯示審查結果。")
     parser.add_argument("--previous", help="先前 --result-json 的路徑，供 report、locate、recheck 使用。")
-    parser.add_argument("--select", help="指定清單編號，例如 1,3。")
+    parser.add_argument("--select", help="指定問題編號，例如 R1,R3 或 1,3。P 是優先等級。")
     return parser
 
 
