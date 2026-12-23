@@ -14,7 +14,7 @@ import sys
 import tempfile
 import urllib.request
 
-VERSION = "v3.0.0"
+VERSION = "v3.0.1"
 REPO = "https://github.com/BIGWOO/codex-reviewer.git"
 NAME = "codex-reviewer"
 
@@ -107,7 +107,7 @@ def verify_copy(target, staged):
         files[path.relative_to(target).as_posix()] = path
     if not required <= files.keys():
         raise Stop("無法辨識原安裝來源，保留原目錄。")
-    for tag in (VERSION, "v261001"):
+    for tag in (VERSION, "v3.0.0", "v261001"):
         manifest = git(staged, "ls-tree", "-r", "--name-only", tag).splitlines()
         if not files.keys() <= set(manifest):
             continue

@@ -38,8 +38,12 @@ class InstallerTests(unittest.TestCase):
         (self.remote / "SKILL.md").write_text("name: codex-reviewer\n")
         self.commit(self.remote, "v2")
         git(self.remote, "tag", "v261001")
-        (self.remote / "scripts/codex_review.py").write_text("v3\n")
+        # Match the manual copy byte for byte even on Windows with core.autocrlf=false.
+        (self.remote / "scripts/codex_review.py").write_bytes(b"v3\n")
         self.commit(self.remote, "v3")
+        git(self.remote, "tag", "v3.0.0")
+        (self.remote / "scripts/codex_review.py").write_text("v3 patch\n")
+        self.commit(self.remote, "patch")
         git(self.remote, "tag", install.VERSION)
         self.release = git(self.remote, "rev-parse", "HEAD").stdout.strip()
         (self.remote / "unreleased").write_text("main only")
@@ -137,6 +141,15 @@ class InstallerTests(unittest.TestCase):
         backups = list(self.target.parent.parent.glob("codex-reviewer-backup-*/codex-reviewer"))
         self.assertEqual(len(backups), 1)
         self.assertEqual((backups[0] / "scripts/codex_review.py").read_bytes(), b"v2\r\n")
+
+    def test_previous_v3_copy_is_backed_up_before_patch_upgrade(self):
+        self.copy()
+        entry = Path("scripts/codex_review.py")
+        (self.target / entry).write_bytes(b"v3\n")
+        install.install(self.target, migrate=True)
+        self.assertEqual((self.target / entry).read_text(), "v3 patch\n")
+        backup, = self.target.parent.parent.glob("codex-reviewer-backup-*/codex-reviewer")
+        self.assertEqual((backup / entry).read_bytes(), b"v3\n")
 
     def test_copy_with_local_edits_is_not_replaced(self):
         self.copy()
