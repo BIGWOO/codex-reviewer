@@ -37,7 +37,14 @@ async function check(page, width, theme, language) {
   const overflow = () => board.evaluate(el => el.scrollWidth > el.clientWidth);
   const selected = () => board.locator('article input:checked').count();
   const draft = board.locator('.cr-letter');
+  const first = english ? 'R1 (P1 Important)' : 'R1（P1 重要）';
+  const third = english ? 'R3 (P2 Suggested fix)' : 'R3（P2 建議修正）';
   assert.equal(await board.locator('article').count(), 3);
+  assert.deepEqual(await board.locator('.cr-id').allInnerTexts(), ['R1', 'R2', 'R3']);
+  assert.deepEqual(await board.locator('.cr-level').allInnerTexts(), english
+    ? ['P1 Important', 'P2 Suggested fix', 'P2 Suggested fix']
+    : ['P1 重要', 'P2 建議修正', 'P2 建議修正']);
+  assert.ok((await board.locator('article input').nth(2).getAttribute('aria-label')).includes(third));
   assert.equal(await board.locator('.cr-detail:visible').count(), 1);
   assert.equal(await selected(), 0);
   assert.equal(await board.locator('.cr-send').isVisible(), false);
@@ -50,7 +57,7 @@ async function check(page, width, theme, language) {
   assert.match(await board.locator('.cr-example').first().innerText(), english ? /\$10/ : /120 元/);
   await capture('findings');
   await click('.cr-single');
-  assert.match(await draft.innerText(), english ? /Fix only finding 1\./ : /只修第 1 項/);
+  assert.ok((await draft.innerText()).includes((english ? 'Fix only finding ' : '只修 ') + first));
   assert.equal(await selected(), 0);
   await click('.cr-back');
   await click('.cr-all');
@@ -59,8 +66,11 @@ async function check(page, width, theme, language) {
   assert.equal(await selected(), 2);
   await click('.cr-toggle');
   await click('.cr-combine');
-  assert.match(await draft.innerText(), english ? /Fix only findings 1 and 3\./ : /只修第 1、3 項/);
-  assert.doesNotMatch(await draft.innerText(), /delivery|免運/);
+  const paragraphs = await draft.locator('p').allInnerTexts();
+  assert.ok(paragraphs[0].startsWith(first));
+  assert.ok(paragraphs[3].startsWith(third));
+  assert.ok(paragraphs.at(-1).includes(first + (english ? ' and ' : '、') + third));
+  assert.doesNotMatch(await draft.innerText(), /delivery|免運|R2/);
   assert.equal(await overflow(), false);
   await capture('handoff');
   await click('article input');
@@ -70,10 +80,10 @@ async function check(page, width, theme, language) {
   await page.goto(pathToFileURL(path.join(folder, 'recheck.html')).href);
   assert.match(await board.locator('h2').innerText(), english ? /Both fixes verified/ : /局部複查未發現問題/);
   const outcomes = await board.locator('.cr-outcomes > div').allInnerTexts();
-  assert.deepEqual(outcomes.map(line => line.split(' ')[0]), ['R1', 'R3']);
+  assert.deepEqual(outcomes.map(line => line.split(' · ')[0]), [first, third]);
   assert.match(await board.locator('.cr-cheer').innerText(), english ? /\$10/ : /120 元/);
   assert.equal(await overflow(), false);
-  assert.match(await board.locator('.cr-advice').innerText(), english ? /finding 2\) is still open/ : /第 2 項.*仍待處理/);
+  assert.match(await board.locator('.cr-advice').innerText(), english ? /delivery fee issue is still open/ : /免運.*仍待處理/);
   await capture('recheck');
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
@@ -84,7 +94,7 @@ async function hostTest(page) {
     'sendFollowUpMessage: async m=>events.push(m),setWidgetState:async()=>{}};</script>'+fragment);
   await page.locator('.cr-source').first().click();
   await page.locator('.cr-open').first().click();
-  assert.match(await page.evaluate(()=>events[0].prompt), /只查看/);
+  assert.match(await page.evaluate(()=>events[0].prompt), /R1（P1 重要）.*只查看/);
   await page.locator('.cr-all').click();
   await page.locator('article input').nth(1).uncheck();
   await page.locator('.cr-combine').click();
@@ -93,7 +103,8 @@ async function hostTest(page) {
   await page.locator('.cr-combine').click();
   await page.locator('.cr-send').click();
   assert.equal(await page.evaluate(()=>events.length), 2);
-  assert.match(await page.evaluate(()=>events[1].prompt), /只修第 1、3 項/);
+  assert.match(await page.evaluate(()=>events[1].prompt), /只修 R1（P1 重要）、R3（P2 建議修正）/);
+  assert.equal(await page.evaluate(()=>events[1].prompt),await page.locator('.cr-letter p').last().innerText());
   assert.doesNotMatch(await page.evaluate(()=>events[1].prompt), /latte|cart\.py|拿鐵/);
 }
 (async () => {

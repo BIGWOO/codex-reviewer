@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 
 from scripts.codex_reviewer.report import html_report, include_source, presentation
+from scripts.codex_reviewer.schema import PRIORITY_LABELS
 from tests.helpers import init_git_fixture, make_fake_codex, run_cli
 
 
@@ -69,7 +70,7 @@ def coffee_review(repo, english):
                 ),
             ),
             finding(
-                3, "receipt.py", 2,
+                2, "receipt.py", 2,
                 en=(
                     "The receipt always shows one cup",
                     "The receipt shows the wrong quantity whenever someone orders more than one cup.",
@@ -93,11 +94,11 @@ def coffee_review(repo, english):
 
 def coffee_recheck(english):
     summary, benefit, total, receipt = (
-        ("Findings 1 and 3 are fixed. The delivery fee issue (finding 2) is still open.",
+        ("Checkout and receipt quantities are fixed. The delivery fee issue is still open.",
          "Two $5 lattes now come to $10.", "Checkout charges $10 for two lattes.",
          "The receipt shows both cups.")
         if english else
-        ("第 1、3 項已修正。第 2 項的運費問題仍待處理。",
+        ("結帳金額和收據杯數都已修正。免運門檻這次沒改，仍待處理。",
          "兩杯拿鐵現在會收足 120 元。", "兩杯拿鐵結帳金額為 120 元。", "收據正確列出兩杯。")
     )
     return {
@@ -115,6 +116,7 @@ def coffee_recheck(english):
 def english_demo(result, repo, output):
     """Localize the sample only. Keep the CLI's normal report language unchanged."""
     view = presentation(result)
+    levels = ("Critical", "Important", "Suggested fix", "Minor")
     view["lang"] = "en"
     view["scope"] = "Working tree"
     if result["scope"].get("recheck"):
@@ -123,6 +125,9 @@ def english_demo(result, repo, output):
         view["scope"] += " · Selected findings"
         view["status"] = "Both fixes verified"
         view["outcomes"] = [line.replace("已驗證修正　", "Verified · ") for line in view["outcomes"]]
+        for n, label in enumerate(PRIORITY_LABELS):
+            view["outcomes"] = [line.replace(f"（P{n} {label}）", f" (P{n} {levels[n]})")
+                                for line in view["outcomes"]]
         view["cheer"] = "Two $5 lattes now come to $10. That second cup is finally paying its way! ☕"
     else:
         include_source(view, result, str(repo))
@@ -130,7 +135,7 @@ def english_demo(result, repo, output):
             raise ValueError("Expected a blocked sample review")
         view["status"] = "Fix before merging"
         for item in view["items"]:
-            item["level"] = ("Critical", "Important", "Suggested fix", "Minor")[item["priority"]]
+            item["level"] = levels[item["priority"]]
             item["revision"] = "Working tree"
     output.write_text(html_report(view), encoding="utf-8")
 
@@ -172,8 +177,9 @@ def make_demo(directory, english=False):
         render("review", coffee_review(repo, english), "demo.html", previous, *options)
         # Leave the unselected free-delivery threshold unchanged.
         write_sample("price * cups", "cups")
+        options = [] if english else ["--ui-fragment", directory / "recheck-inline.html"]
         render("recheck", coffee_recheck(english), "recheck.html", root / "recheck.json",
-               "--previous", previous, "--select", "1,3")
+               "--previous", previous, "--select", "R1,R3", *options)
 
 
 if __name__ == "__main__":

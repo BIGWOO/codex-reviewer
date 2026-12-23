@@ -4,6 +4,7 @@
       <div class="cr-meta"><span>Codex Reviewer</span><code></code><span class="cr-mode"></span></div>
       <div class="cr-overview"><h2></h2><span class="cr-hint"></span></div>
       <div class="cr-advice"></div>
+      <div class="cr-key cr-hint" hidden></div>
       <details class="cr-coverage" hidden><summary class="cursor-interaction">查看限定範圍</summary></details>
       <div class="cr-outcomes"></div>
       <div class="cr-gaps"></div>
@@ -26,6 +27,7 @@
         <div class="cr-line">
           <label class="cr-check cursor-interaction"><input type="checkbox" class="cursor-interaction"></label>
           <button type="button" class="cr-toggle cursor-interaction" aria-expanded="false">
+            <span class="cr-id"></span>
             <span class="cr-summary"></span>
             <span class="cr-level"></span>
             <span class="cr-arrow" aria-hidden="true">›</span>
@@ -76,8 +78,10 @@
 #cr-inspection .cr-overview{margin-top:6px;gap:12px}
 #cr-inspection h2{font-size:17px;font-weight:600;color:inherit;letter-spacing:0}
 #cr-inspection .cr-hint,#cr-inspection .cr-count{font-size:13px;color:var(--dim)}
-#cr-inspection .cr-risk,#cr-inspection .cr-level{font-size:13px;color:var(--dim);white-space:nowrap}
-#cr-inspection .cr-risk,#cr-inspection .cr-level.major{color:var(--alert);font-weight:500}
+#cr-inspection .cr-key{margin-top:8px;font-size:12px}
+#cr-inspection .cr-level{font-size:12px;white-space:nowrap;background:var(--soft);color:var(--dim);padding:2px 8px;border-radius:6px;font-weight:500}
+#cr-inspection .cr-level.major{color:var(--alert);background:color-mix(in srgb,var(--alert) 10%,var(--paper))}
+#cr-inspection .cr-level.normal{color:light-dark(#8a5107,#ffca80);background:light-dark(#fff5df,#49351d)}
 #cr-inspection .cr-body{padding:0 8px 9px}
 #cr-inspection .cr-file{font:500 13px ui-monospace,SFMono-Regular,Menlo,monospace;gap:7px;color:var(--dim);padding:13px 10px 4px}
 #cr-inspection .cr-file:not(:first-child){border-top:1px solid var(--line);margin-top:5px}
@@ -89,11 +93,11 @@
 #cr-inspection .cr-test{margin-top:6px}
 #cr-inspection .cr-check{width:36px;align-self:stretch;display:flex;align-items:center;justify-content:center;flex:none}
 #cr-inspection input[type=checkbox]{width:16px;height:16px;accent-color:var(--ink);margin:0;flex:none}
-#cr-inspection .cr-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 17px;gap:10px;flex:1;padding:9px 8px 9px 3px;min-width:0}
+#cr-inspection .cr-toggle{display:grid;grid-template-columns:auto minmax(0,1fr) auto 17px;gap:10px;flex:1;padding:9px 8px 9px 3px;min-width:0}
 #cr-inspection .cr-toggle[aria-expanded=true] .cr-summary{font-weight:600}
 #cr-inspection .cr-advice{margin-top:6px}
 #cr-inspection .cr-cheer{margin-top:12px;padding:9px 12px;border-radius:10px;background:light-dark(#edf8f3,#18372d);color:light-dark(#175d45,#b1e8ce)}
-#cr-inspection .cr-summary{display:flex;min-width:0;gap:6px;align-items:baseline}
+#cr-inspection .cr-summary{min-width:0}
 #cr-inspection .cr-impact{color:var(--ink)}
 #cr-inspection .cr-example{border-left:2px solid var(--focus);margin:10px 0;padding:2px 12px;color:var(--ink)}
 #cr-inspection .cr-arrow{color:var(--dim);font-size:20px;text-align:center;line-height:1}
@@ -118,11 +122,14 @@
 #cr-inspection .cr-letter{background:var(--soft);border-radius:10px;padding:12px;margin:10px 0;white-space:pre-wrap;user-select:text}
 #cr-inspection .cr-letter p{margin:0 0 6px}
 #cr-inspection .cr-letter p:last-child{margin:0}
-#cr-inspection .cr-id{color:var(--dim);white-space:nowrap;font:400 13px ui-monospace,monospace}
+#cr-inspection .cr-id{color:var(--ink);white-space:nowrap;font:600 13px ui-monospace,monospace;background:var(--soft);padding:3px 6px;border-radius:5px}
 @container(max-width:460px){
  #cr-inspection .cr-detail{padding:0 7px 8px 10px}
  #cr-inspection .cr-meta{padding-right:0}
- #cr-inspection .cr-toggle{grid-template-columns:minmax(0,1fr) auto 16px;gap:5px}
+ #cr-inspection .cr-toggle{grid-template-columns:auto minmax(0,1fr) 16px;gap:6px}
+ #cr-inspection .cr-summary{grid-column:1/-1;grid-row:2}
+ #cr-inspection .cr-level{justify-self:start}
+ #cr-inspection .cr-check{align-items:flex-start;padding-top:12px}
  #cr-inspection .cr-overview{gap:8px}
  #cr-inspection .cr-bottom{padding:10px 12px}
  #cr-inspection .cr-combine{flex:1 1 auto}
@@ -136,6 +143,8 @@ const get=s=>root.querySelector(s);
 const report=__REPORT_DATA__;
 const data=report.items;
 const en=root.lang==='en';
+const level=d=>'P'+d.priority+' '+d.level;
+const reference=d=>d.id+(en?' ('+level(d)+')':'（'+level(d)+'）');
 const count=(n,unit)=>n+' '+unit+(n===1?'':'s');
 if(en){
  get('.cr-board').setAttribute('aria-label','Code review');
@@ -154,6 +163,11 @@ get('h2').textContent=report.status;
 const files=Number.isInteger(report.files)?(en?count(report.files,'file'):report.files+' 個檔案')+' · ':'';
 get('.cr-overview span').textContent=files+(en?count(data.length,'finding'):data.length+' 項發現');
 get('.cr-advice').textContent=report.summary;
+if(data.length||report.outcomes.length){
+ const key=get('.cr-key');
+ key.textContent=en?'R = finding ID · P = priority (P0 is highest)':'R 是問題編號　·　P 是優先等級，P0 最高';
+ key.hidden=false;
+}
 if(report.cheer){
  const line=get('.cr-cheer');
  line.textContent=report.cheer;
@@ -203,11 +217,11 @@ function refresh(){
 }
 function hideDraft(){draft.hidden=true;draftKeys=[]}
 function requestFor(keys){
- const ids=keys.map(k=>k.slice(1));
+ const ids=data.filter(d=>keys.includes(d.id)).map(reference);
  if(en)return 'Compare review '+report.key+' with the current files. Fix only '+(ids.length===1?'finding ':'findings ')+(ids.length===2?ids.join(' and '):ids.join(', '))+
- '. Verify each fix and report back. Preserve other changes. Do not create a branch, commit, push, or deploy.';
- return '請核對審查 '+report.key+' 的原始結果與目前版本，只修第 '+ids.join('、')+
- ' 項。修正後逐項驗證並回報。保留其他變更，不建立分支、不提交、不推送、不部署。';
+ '. Verify and report each fix by ID and priority. Preserve other changes. Do not create a branch, commit, push, or deploy.';
+ return '請核對審查 '+report.key+' 的原始結果與目前版本，只修 '+ids.join('、')+
+ '。修正後逐項驗證，沿用 R 編號和 P 等級回報。保留其他變更，不建立分支、不提交、不推送、不部署。';
 }
 function draftFor(keys){
  if(sending)return;
@@ -217,7 +231,7 @@ function draftFor(keys){
  letter.replaceChildren();
  function line(t){const p=document.createElement('p');p.textContent=t;letter.append(p)}
  set.forEach(d=>{
-   line(d.id.slice(1)+'. '+d.name+(en?' ('+d.file+':'+d.line+')':'（'+d.file+' 第 '+d.line+' 行）'));
+   line(reference(d)+' '+d.name+(en?' ('+d.file+':'+d.line+')':'（'+d.file+' 第 '+d.line+' 行）'));
    line((en?'Change · ':'預期改變　')+d.fix);
    line((en?'Check · ':'驗證方式　')+d.check);
  });
@@ -260,16 +274,17 @@ data.forEach((d,i)=>{
  }
  const node=details.content.firstElementChild.cloneNode(true),q=s=>node.querySelector(s);
  const r={d,node,box:q('input'),toggle:q('.cr-toggle'),body:q('.cr-detail'),src:q('.cr-source'),code:q('.cr-code')};
- r.box.setAttribute('aria-label',(en?'Select ':'選取 ')+d.name);
+ r.box.setAttribute('aria-label',(en?'Select ':'選取 ')+reference(d)+' '+d.name);
  if(en){
    q('.cr-recommendation strong').textContent='Suggested fix';
    q('.cr-single').textContent='Preview this fix';
    q('.cr-open').textContent='Ask the agent to open the source';
  }
- const id=document.createElement('span');id.className='cr-id';id.textContent=d.id.slice(1)+'.';
- q('.cr-summary').append(id,document.createTextNode(d.name));
- q('.cr-level').textContent=d.level;
+ q('.cr-id').textContent=d.id;
+ q('.cr-summary').textContent=d.name;
+ q('.cr-level').textContent=level(d);
  q('.cr-level').classList.toggle('major',d.priority<=1);
+ q('.cr-level').classList.toggle('normal',d.priority===2);
  q('.cr-evidence').textContent=d.evidence;
  q('.cr-impact').textContent=d.impact;
  r.ex=q('.cr-example');r.tell=q('.cr-tell');r.ex.textContent=(en?'Example · ':'假設情境　')+d.example;
@@ -285,7 +300,7 @@ data.forEach((d,i)=>{
  open.onclick=async()=>{
    open.disabled=true;
    try{
-     await host.sendFollowUpMessage({title:'核對原始檔位置',prompt:'請核對審查 '+report.key+' 第 '+d.id.slice(1)+' 項的版本，定位並開啟對應程式碼。只查看，不修改。'});
+     await host.sendFollowUpMessage({title:'核對 '+reference(d)+' 的原始檔位置',prompt:'請核對審查 '+report.key+' 的 '+reference(d)+' 版本，定位並開啟對應程式碼。只查看，不修改。'});
    }catch{open.textContent='未確認送出，請查看對話'}
    finally{open.disabled=false}
  };
