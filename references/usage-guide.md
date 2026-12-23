@@ -37,7 +37,7 @@ py -3 -I -B -S .\install.py --migrate --ensure-cli
 - 加上 `--dry-run` 只查本機位置與 Git 狀態，不下載，也不會比對手動副本或驗證 CLI。
 - 新安裝放在 `~/.agents/skills/codex-reviewer`。另會檢查 `~/.codex/skills`、`$CODEX_HOME/skills`、`CODEX_REVIEWER_SKILL_DIR` 和目前專案的同名技能。連到同一目錄只算一份，發現不同副本時先列出位置，不替你決定刪哪份。
 - Git 安裝只接受本專案的 `origin`、乾淨的 `main`，且只能快轉到指定標籤。遇到分支不同、本機修改或額外提交，請先保存工作並確認來源。不要為了更新而重設分支。
-- `--migrate` 允許搬移可核對的手動副本。支援 `v261001` 和本版，需有 `SKILL.md` 和 `scripts/codex_review.py`。核對檔案後，原目錄會移至 `skills` 同層的 `codex-reviewer-backup-*/codex-reviewer`。若新目錄搬入失敗且原位置仍空著，會搬回原檔。其他版本或客製檔案請先人工比對。
+- `--migrate` 允許搬移可核對的手動副本。支援 `v261001`、`v3.0.0` 和本版，需有 `SKILL.md` 和 `scripts/codex_review.py`。核對檔案後，原目錄會移至 `skills` 同層的 `codex-reviewer-backup-*/codex-reviewer`。若新目錄搬入失敗且原位置仍空著，會搬回原檔。其他版本或客製檔案請先人工比對。
 - `--ensure-cli` 找不到合用的非 npm 版時才執行 [OpenAI 官方安裝程式](https://learn.chatgpt.com/docs/codex/cli)，可能更新使用者 PATH。若 `CODEX_REVIEWER_CODEX_BIN` 固定到不合用的版本，先確認該設定。公司政策阻擋安裝時請洽管理員，不要關閉 PowerShell 安全限制。
 
 ### 如何確認可用？
@@ -115,12 +115,14 @@ REVIEW="$SKILL_DIR/scripts/codex_review.py"
 python3 "$REVIEW" review --markdown --result-json "$OUT/result.json" --report-html "$OUT/review.html"
 ```
 
-用瀏覽器打開 `review.html`。想核對第 1、3 項時，先用 `locate` 檢查位置。取得修正授權並修改後，趁變更還沒提交時用 `recheck` 複查。它會送出選中檔案裡的未提交差異，結果只代表所選問題。原始報告保持不變。
+用瀏覽器打開 `review.html`。`R3（P2 建議修正）` 表示問題編號是 R3，優先等級是 P2。P0 立即處理、P1 重要、P2 建議修正、P3 小問題。不同問題可以同級，交辦請用 R 編號。`--select R1,R3` 和舊寫法 `--select 1,3` 都能用，不能用 `--select P1`。
+
+想核對 R1、R3 時，先用 `locate` 檢查位置。取得修正授權並修改後，趁變更還沒提交時用 `recheck` 複查。它會送出選中檔案裡的未提交差異，結果只代表所選問題。原始報告保持不變。
 
 ```bash
-python3 "$REVIEW" locate --previous "$OUT/result.json" --select 1,3
+python3 "$REVIEW" locate --previous "$OUT/result.json" --select R1,R3
 # 修改並驗證後再執行下一行
-python3 "$REVIEW" recheck --previous "$OUT/result.json" --select 1,3 --result-json "$OUT/recheck.json" --markdown
+python3 "$REVIEW" recheck --previous "$OUT/result.json" --select R1,R3 --result-json "$OUT/recheck.json" --markdown
 ```
 
 其他用法見[報告與複查](operation-details.md#日常使用)。

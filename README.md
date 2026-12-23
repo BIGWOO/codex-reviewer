@@ -46,21 +46,21 @@ Do not run a model review.
 
 ### 1. Why do two lattes cost the same as one?
 
-A customer changes the quantity from one to two. The subtotal stays at **$5** when it should be **$10**. Expand the first finding to see why. Line 2 of `cart.py` returns the price of one cup without multiplying by the quantity.
+A customer changes the quantity from one to two. The subtotal stays at **$5** when it should be **$10**. Expand **R1 (P1 Important)** to see why. Line 2 of `cart.py` returns the price of one cup without multiplying by the quantity.
 
 ![Light review showing the missing quantity calculation, an example with two lattes, and the source line](assets/review-findings-en.png)
 
 ### 2. Fix the total and the receipt this time
 
-Select findings **1 and 3** and click **Preview selected fixes**. The draft shows what to change and how to check each fix. The delivery fee in finding 2 stays on the original list, still open.
+**R identifies a finding. P shows its priority.** R2 and R3 both have priority P2. Select R1 (P1 Important) and R3 (P2 Suggested fix), then click **Preview selected fixes**. The draft shows how to verify each change and leaves the delivery fee issue (R2) out.
 
 ![Light preview with the subtotal and receipt selected and the delivery fee left unchecked](assets/review-handoff-en.png)
 
-In supported apps, send the request after checking the draft. Offline, paste the last paragraph into the original chat or say “Fix only findings 1 and 3.” Previewing never changes your files. The agent checks file versions before editing. A fix request does not authorize a commit, push, or deployment.
+In supported apps, send the request after checking the draft. Offline, paste the last paragraph into the original chat or say “Fix only R1 and R3.” Previewing never changes your files. The agent checks file versions before editing. A fix request does not authorize a commit, push, or deployment.
 
 ### 3. Check the results against the original numbers
 
-The recheck keeps **R1 and R3**. Checkout now charges $10 for two lattes, and the receipt shows both cups. “0 findings” applies only to this recheck. Finding 2 is still open.
+The recheck keeps **R1 (P1 Important)** and **R3 (P2 Suggested fix)**. Checkout now charges $10 for two lattes, and the receipt shows both cups. “0 findings” applies only to this recheck. R2 is still open.
 
 ![Light recheck report confirming fixes for R1 and R3 and keeping the delivery fee issue open](assets/review-recheck-en.png)
 
@@ -191,8 +191,8 @@ The default covers staged, unstaged, and untracked changes. Use `--base main` fo
 | Task | Arguments after `python3 "$REVIEW"` |
 |---|---|
 | Rebuild a saved report offline | `report --previous "$OUT/result.json" --report-html "$OUT/review.html"` |
-| Check the original locations | `locate --previous "$OUT/result.json" --select 1,3` |
-| Recheck selected files after editing, before committing | `recheck --previous "$OUT/result.json" --select 1,3 --result-json "$OUT/recheck.json" --markdown` |
+| Check the original locations | `locate --previous "$OUT/result.json" --select R1,R3` |
+| Recheck selected files after editing, before committing | `recheck --previous "$OUT/result.json" --select R1,R3 --result-json "$OUT/recheck.json" --markdown` |
 
 Source excerpts are opt-in with `--include-source`. Check filenames, evidence, and code before sharing a report. A recheck includes the uncommitted changes in the selected files. It preserves the original verdict and cannot clear the full review gate.
 
