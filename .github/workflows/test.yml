@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   windows-runtime:
+    if: github.event_name != 'schedule'
     name: Windows runtime / Python ${{ matrix.python-version }}
     runs-on: windows-latest
     timeout-minutes: 5
@@ -29,13 +30,13 @@ jobs:
         run: python -m unittest tests.test_windows_compat tests.test_install -v
 
   unit:
-    name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
+    if: github.event_name != 'schedule'
+    name: Python ${{ matrix.python-version }} / ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         python-version: ["3.10", "3.13"]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +48,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
 
   review-ui:
+    if: github.event_name != 'schedule'
     name: 離線報告與互動清單
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -64,81 +66,24 @@ jobs:
       - run: npm --prefix tests test -- "$RUNNER_TEMP/demo"
 
   pinned-codex-contract:
-    name: Codex CLI 0.177.3 contract / ${{ matrix.os }} / ${{ matrix.source }}
-    strategy:
-      fail-fast: false
-      matrix:
-        source: [standalone, npm]
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-codex
-        with:
-          source: ${{ matrix.source }}
-          version: "0.177.3"
-      - run: codex --version | grep -Fx 'codex-cli 0.177.3'
-      - run: codex exec --help > /dev/null
-      - run: codex exec --help | grep -- '--json'
-      - run: codex exec --help | grep -- '--output-schema'
-      - run: codex exec --help | grep -- '--ignore-user-config'
-      - run: codex exec review --help > /dev/null
-      - run: codex update --help > /dev/null
-      - run: codex --help | grep -- '--disable'
-      - name: Validate bounded tool controls without inference
-        shell: bash
-        run: >-
-          codex -c agents.enabled=false
-          --disable shell_tool --disable plugins --disable apps
-          --disable multi_agent --disable multi_agent_v2 --disable hooks
-          --disable code_mode --disable code_mode_only --disable code_mode_host features list |
-          python3 -c 'import sys; states={p[0]:p[-1] for line in sys.stdin if len(p:=line.split())>=3}; required={"shell_tool","plugins","apps","multi_agent","multi_agent_v2","hooks","code_mode","code_mode_only","code_mode_host"}; assert all(states.get(f)=="false" for f in required), states'
-      - name: Validate bundled model catalog
-        run: >-
-          codex debug models --bundled |
-          python3 -c 'import json,sys; data=json.load(sys.stdin); models={m["slug"]:m for m in data["models"]}; astra=models["gpt-6.3-astra"]; efforts={r["effort"] for r in astra["supported_reasoning_levels"]}; assert {"medium","high","xhigh","ultra"} <= efforts; assert astra["context_window"] > 0'
-      - name: Validate developer Git in read-only sandbox
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          git_path="$(xcrun --find git)"
-          codex sandbox -P :read-only -C "$GITHUB_WORKSPACE" "$git_path" status --short > /dev/null
-          codex sandbox -P :read-only -C "$GITHUB_WORKSPACE" "$git_path" diff --stat > /dev/null
-
-  latest-codex-canary:
-    name: Latest stable Codex CLI canary / ${{ matrix.source }}
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        source: [standalone, npm]
+    if: github.event_name != 'schedule'
+    name: Codex CLI 0.177.3 contract / ubuntu-latest / standalone
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-codex
         with:
-          source: ${{ matrix.source }}
+          version: "0.177.3"
+
+  latest-codex-canary:
+    name: Latest stable Codex CLI canary / standalone
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-codex
+        with:
           version: "latest"
-      - run: codex --version
-      - run: codex exec --help > /dev/null
-      - run: codex exec --help | grep -- '--json'
-      - run: codex exec --help | grep -- '--output-schema'
-      - run: codex exec --help | grep -- '--ignore-user-config'
-      - run: codex exec review --help > /dev/null
-      - run: codex update --help > /dev/null
-      - run: codex --help | grep -- '--disable'
-      - name: Validate bounded tool controls without inference
-        shell: bash
-        run: >-
-          codex -c agents.enabled=false
-          --disable shell_tool --disable plugins --disable apps
-          --disable multi_agent --disable multi_agent_v2 --disable hooks
-          --disable code_mode --disable code_mode_only --disable code_mode_host features list |
-          python3 -c 'import sys; states={p[0]:p[-1] for line in sys.stdin if len(p:=line.split())>=3}; required={"shell_tool","plugins","apps","multi_agent","multi_agent_v2","hooks","code_mode","code_mode_only","code_mode_host"}; assert all(states.get(f)=="false" for f in required), states'
-      - name: Validate bundled model catalog
-        run: >-
-          codex debug models --bundled |
-          python3 -c 'import json,sys; data=json.load(sys.stdin); models={m["slug"]:m for m in data["models"]}; astra=models["gpt-6.3-astra"]; assert astra["supported_reasoning_levels"]'

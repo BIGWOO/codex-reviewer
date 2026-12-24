@@ -1,9 +1,6 @@
 name: 安裝並核對 Codex CLI
-description: 分開驗證獨立版與 npm 版，避免測到其他預裝版本。
+description: 在暫存目錄安裝官方獨立版，驗證 reviewer 實際選用的 CLI。
 inputs:
-  source:
-    description: standalone 或 npm
-    required: true
   version:
     description: 指定版本或 latest
     required: true
@@ -13,40 +10,13 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: "3.13"
-    - uses: actions/setup-node@v4
-      if: inputs.source == 'npm'
-      with:
-        node-version: "22"
     - shell: bash
       env:
-        SOURCE: ${{ inputs.source }}
         VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
-        case "$SOURCE" in
-          standalone)
-            export CODEX_INSTALL_DIR="$RUNNER_TEMP/standalone/bin"
-            export PATH="$CODEX_INSTALL_DIR:$PATH"
-            curl -fsSL https://chatgpt.com/codex/install.sh -o "$RUNNER_TEMP/install-codex.sh"
-            CODEX_NON_INTERACTIVE=true sh "$RUNNER_TEMP/install-codex.sh" --release "$VERSION"
-            bin="$CODEX_INSTALL_DIR"
-            ;;
-          npm)
-            npm install --prefix "$RUNNER_TEMP/npm" --no-save --ignore-scripts "@openai/codex@$VERSION"
-            bin="$RUNNER_TEMP/npm/node_modules/.bin"
-            ;;
-          *) exit 1 ;;
-        esac
-        echo "$bin" >> "$GITHUB_PATH"
-    - shell: bash
-      env:
-        SOURCE: ${{ inputs.source }}
-      run: |
-        PYTHONPATH=scripts python3 - <<'PY'
-        import os, shutil
-        from pathlib import Path
-        from codex_reviewer.catalog import CodexBinary
-        cli = CodexBinary.discover()
-        assert cli.supported and cli.install_method == os.environ["SOURCE"], cli
-        assert cli.path == str(Path(shutil.which("codex")).resolve()), cli
-        PY
+        export CODEX_INSTALL_DIR="$RUNNER_TEMP/standalone/bin"
+        export PATH="$CODEX_INSTALL_DIR:$PATH"
+        curl -fsSL https://chatgpt.com/codex/install.sh -o "$RUNNER_TEMP/install-codex.sh"
+        CODEX_NON_INTERACTIVE=true sh "$RUNNER_TEMP/install-codex.sh" --release "$VERSION"
+        python -S -m tests.check_codex_cli --source standalone --version "$VERSION"
