@@ -331,13 +331,53 @@ python3 -m venv "$HOME/.venvs/codex-reviewer"
 
 2026-09-05 首輪真實審查涵蓋 18 個檔案，約 110 秒完成，發現一個已在本機重現的格式參照問題。修正後只複查格式驗證程式與測試，約 41 秒完成且無發現；原 120 項完整測試之外，另通過新增案例後的 6 項格式驗證測試。這些是單次執行證據，不代表 Astra 審查品質、典型耗時或用量的基準測試。
 
+## 跨平台驗證
+
+在專案根目錄執行。一般修改只跑受影響的測試。修改 CLI 來源判斷、版本門檻、安裝或啟動參數時，在受影響的平台實測兩種安裝來源。以下檢查會讀取 CLI 版本、說明、工具開關與內建模型清單，不登入、不呼叫模型。macOS 另以唯讀沙盒執行 Git 的 `status` 和 `diff`。
+
+先確認獨立版可由 PATH 找到。若安裝版本不同，將版本號換成實際要驗證的版本。Windows 使用 `python`。
+
+```bash
+python3 -S -m tests.check_codex_cli --source standalone --version 0.177.3
+```
+
+測 npm 版時用暫存目錄和明確路徑，避免機器上的獨立版優先被選中。安裝只影響此次測試。以下範例會依目前 Node.js 平台選擇對應的執行檔，避免沿用其他系統的 npm 設定。
+
+**macOS 或 WSL** 使用該系統的 Node.js。在 WSL 先確認 `node -p process.platform` 回傳 `linux`。
+
+```bash
+(
+  set -e
+  tmp="$(mktemp -d)"
+  trap 'rm -r -- "$tmp"' EXIT
+  npm install --prefix "$tmp" --os="$(node -p process.platform)" --cpu="$(node -p process.arch)" \
+    --include=optional --no-save --ignore-scripts @openai/codex@0.177.3
+  python3 -S -m tests.check_codex_cli --source npm --version 0.177.3 \
+    --codex-bin "$tmp/node_modules/.bin/codex"
+)
+```
+
+**原生 Windows** 在 PowerShell 使用 Windows 的 Node.js、Git 和 Python。WSL 無法驗證 Windows 的檔案鎖與子程序管理。
+
+```powershell
+$tmp = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString())) -ErrorAction Stop
+try {
+    npm.cmd install --prefix $tmp.FullName --os=win32 --cpu=$(node.exe -p process.arch) --include=optional --no-save --ignore-scripts "@openai/codex@0.177.3"
+    if ($LASTEXITCODE) { throw "npm 安裝失敗" }
+    python.exe -S -m tests.check_codex_cli --source npm --version 0.177.3 --codex-bin "$($tmp.FullName)\node_modules\.bin\codex.cmd"
+    if ($LASTEXITCODE) { throw "CLI 驗證失敗" }
+} finally {
+    Remove-Item -LiteralPath $tmp.FullName -Recurse -Force
+}
+```
+
 ## Windows 執行相容性
 
 - 與 Codex／Git 的文字交換明確使用 UTF-8，Windows 終端輸出也設定為 UTF-8；無效的模型輸出編碼會回報失敗。
 - 輸出檔不再要求 Windows 不提供的 `os.fchmod`。Windows 沿用目錄的存取權限，不宣稱 POSIX `0600` 等同於 Windows 的私人檔案權限；請將審查結果放在僅本人可存取的目錄。
 - 使用 Windows 原生檔案鎖限制同一專案的並行審查。程序退出後由系統釋放鎖；沒有可用鎖機制時提前失敗。
 - 使用 Windows Job Object 管理啟動器、Codex 與正常建立的子程序。啟動器須先納入管理才能啟動 Codex，取消或逾時會終止整組程序；主代理程序意外退出時由系統清理。若系統限制阻止加入作業物件，提前失敗，不退回無管理的執行模式。
-- 已加入 `windows-latest`、Python 3.10／3.13 的無模型測試：`python -m unittest tests.test_windows_compat -v`。本次開發在 macOS；Windows 原生鎖、作業物件、Ctrl+Break 與 Codex 真實執行仍待 Windows CI／實機驗證，不能以 macOS 測試取代。
+- 在 Windows 執行 `python -m unittest tests.test_windows_compat tests.test_install -v`，涵蓋中文路徑、安裝升級、檔案鎖和 Job Object 清理。CI 使用 Python 3.10、3.13。這些測試不會送出模型請求。
 
 ## Files
 

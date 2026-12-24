@@ -280,7 +280,11 @@ npm --prefix tests test -- "$OUT"
 
 已有 Chrome 時可略過下載瀏覽器，最後一步改用 `CHROME_CHANNEL=chrome npm --prefix tests test -- "$OUT"`。要重拍中英文首頁各三張亮色截圖，在最後再加一個參數 `"$PWD/assets"`。
 
-[CI](.github/workflows/test.yml) 將介面測試獨立執行。固定版本的 CLI 檢查在 macOS 與 Linux 分別安裝獨立版及 npm 版，核對實際選用的版本、參數和模型清單。排程和手動執行時，另在 Linux 檢查兩種來源的最新穩定版。
+### CI 與跨平台驗證
+
+[GitHub CI](.github/workflows/test.yml) 在 PR 和推送到 main 時執行 6 項檢查。Ubuntu 和 Windows 各測 Python 3.10、3.13，另外在 Ubuntu 測互動報告和固定版 Codex CLI。只有報告的瀏覽器測試需要 npm。每週排程只測最新版獨立 CLI，手動執行則包含全部檢查。
+
+修改 CLI 探測、安裝或啟動流程時，依[跨平台驗證步驟](references/usage-guide.md#跨平台驗證)在 Mac、WSL 和原生 Windows 檢查獨立版及 npm 版。macOS 也會驗證唯讀沙盒能否讀取 Git 差異。
 
 ## Windows 執行相容性
 
