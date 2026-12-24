@@ -28,6 +28,10 @@ class InstallerTests(unittest.TestCase):
         self.target = self.home / ".agents" / "skills" / install.NAME
         self.legacy = self.home / ".codex" / "skills" / install.NAME
         self.remote = init_git_fixture(self.home / "source")
+        # Windows TEMP may sit below a real user installation. Stop the project
+        # override search at the fixture's Git root, including in subprocesses.
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.remote)
         self.patch_value(install, "REPO", self.remote.as_uri())
         env = patch.dict(os.environ, {"CODEX_HOME": str(self.home / ".codex"),
                                       "CODEX_REVIEWER_SKILL_DIR": "", "CODEX_REVIEWER_CODEX_BIN": ""})
@@ -81,7 +85,7 @@ class InstallerTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, "-I", "-B", "-S", str(Path(install.__file__).resolve()),
              "--migrate", "--ensure-cli", "--dry-run"],
-            cwd=self.home, capture_output=True, encoding="utf-8",
+            cwd=self.remote, capture_output=True, encoding="utf-8",
             env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
